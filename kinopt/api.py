@@ -26,6 +26,7 @@ import pandas as pd
 
 from kinopt import __version__
 from kinopt.local.objfn.minfn import PREDICTION_TRANSFORMS
+from kinopt.local.utils.timecols import time_columns
 from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
 
 try:
@@ -255,12 +256,19 @@ def validate_inputs(input1, input2, estimate_missing_kinases=True) -> Validation
     if d1 is None or d2 is None:
         return ValidationReport(pd.DataFrame(rows), coverage, skipped)
 
-    need1, need2 = ["GeneID", "Psite"] + TIME_COLUMNS, ["GeneID", "Psite", "Kinase"]
+    try:
+        tcols = time_columns(d1.columns)
+    except ValueError as exc:
+        tcols = TIME_COLUMNS
+        time_error = str(exc)
+    else:
+        time_error = ""
+    need1, need2 = ["GeneID", "Psite"], ["GeneID", "Psite", "Kinase"]
     miss1 = [c for c in need1 if c not in d1.columns]
     miss2 = [c for c in need2 if c not in d2.columns]
-    if miss1 or miss2:
-        add("missing columns", "error", len(miss1) + len(miss2),
-            "; ".join(x for x in (f"input1: {', '.join(miss1)}" if miss1 else "",
+    if miss1 or miss2 or time_error:
+        add("missing columns", "error", len(miss1) + len(miss2) + bool(time_error),
+            "; ".join(x for x in (f"input1: {', '.join(miss1)}" if miss1 else "", time_error,
                                   f"input2: {', '.join(miss2)}" if miss2 else "") if x))
         return ValidationReport(pd.DataFrame(rows), coverage, skipped)
     add("missing columns", "ok")
@@ -269,7 +277,7 @@ def validate_inputs(input1, input2, estimate_missing_kinases=True) -> Validation
     d2["Psite"] = d2["Psite"].fillna("")
     coverage.update(input1_rows=len(d1), input2_rows=len(d2))
 
-    nonnum = d1[TIME_COLUMNS].apply(pd.to_numeric, errors="coerce").isna().any(axis=1)
+    nonnum = d1[tcols].apply(pd.to_numeric, errors="coerce").isna().any(axis=1)
     add("time series values", "error" if nonnum.any() else "ok", nonnum.sum(),
         f"rows with missing or non-numeric x1..x14: "
         f"{', '.join((d1.loc[nonnum, 'GeneID'] + ' ' + d1.loc[nonnum, 'Psite']).head(10))}" if nonnum.any() else "")

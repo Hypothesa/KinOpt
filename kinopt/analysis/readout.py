@@ -64,6 +64,7 @@ def load_run(results_dir, input1=None) -> RunData:
         RunData: The run's tables and settings.
     """
     from kinopt.local.utils.iodata import apply_scaling
+    from kinopt.local.utils.timecols import time_columns
 
     results_dir = Path(results_dir)
     rc_path = results_dir / "run_config.json"
@@ -78,7 +79,8 @@ def load_run(results_dir, input1=None) -> RunData:
     path1 = Path(input1) if input1 is not None else Path(rc["inputs"][0]["path"])
     series = None
     if path1.exists():
-        series = apply_scaling(pd.read_csv(path1), TIME_COLUMNS, cfg["scaling_method"], cfg["split_point"],
+        raw = pd.read_csv(path1)
+        series = apply_scaling(raw, time_columns(raw.columns, warn=False), cfg["scaling_method"], cfg["split_point"],
                                cfg["segment_points"])
     return RunData(sheets["Alpha Values"], sheets["Beta Values"], series, sheets["Observed"], sheets["Estimated"],
                    [float(t) for t in cfg["time_points"]], cfg["prediction_transform"],

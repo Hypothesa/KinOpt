@@ -206,7 +206,8 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     # The series the model used: input1, scaled as configured.
     series = pd.read_csv(run_config["inputs"][0]["path"]) if Path(run_config["inputs"][0]["path"]).exists() else None
     if series is not None:
-        series = apply_scaling(series, TIME_COLUMNS, cfg["scaling_method"], cfg["split_point"],
+        from kinopt.local.utils.timecols import time_columns
+        series = apply_scaling(series, time_columns(series.columns, warn=False), cfg["scaling_method"], cfg["split_point"],
                                cfg["segment_points"])
         from kinopt.analysis import reconstruction
         rec = reconstruction(alpha, beta, series, tp, transform=transform)
@@ -345,8 +346,10 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
     if ctx["series"] is not None:
         (staging / "resim").mkdir()
         s = ctx["series"]
-        long = s.melt(id_vars=["GeneID", "Psite"], value_vars=TIME_COLUMNS, var_name="col", value_name="value")
-        long["time"] = long["col"].map({c: ctx["time_points"][i] for i, c in enumerate(TIME_COLUMNS)})
+        from kinopt.local.utils.timecols import time_columns
+        tcols = time_columns(s.columns, warn=False)
+        long = s.melt(id_vars=["GeneID", "Psite"], value_vars=tcols, var_name="col", value_name="value")
+        long["time"] = long["col"].map({c: ctx["time_points"][i] for i, c in enumerate(tcols)})
         kin = set(tables["regulator_weights"]["kinase"])
         long = long[long["GeneID"].isin(kin)]
         series_tbl = pd.DataFrame({"kinase": long["GeneID"], "component": long["Psite"].map(_site),

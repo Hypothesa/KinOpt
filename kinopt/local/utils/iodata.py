@@ -6,6 +6,7 @@ import pandas as pd
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
 from kinopt.local.config import constants
+from kinopt.local.utils.timecols import time_columns
 
 
 def format_duration(seconds):
@@ -66,7 +67,7 @@ def load_and_scale_data(estimate_missing, scaling_method, split_point, seg_point
         and the input1 rows of the input2 sites (inner merge on ``GeneID`` and ``Psite``).
     """
     full_hgnc_df = pd.read_csv(constants.INPUT1 if input1 is None else input1)
-    time_series_cols = [f'x{i}' for i in range(1, 15)]
+    time_series_cols = time_columns(full_hgnc_df.columns)
     full_hgnc_df = apply_scaling(full_hgnc_df, time_series_cols, scaling_method, split_point, seg_points)
     interaction_df = pd.read_csv(constants.INPUT2 if input2 is None else input2, header=0)
     if estimate_missing:

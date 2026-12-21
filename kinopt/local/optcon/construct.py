@@ -15,6 +15,7 @@ from typing import Tuple
 from numpy.typing import NDArray
 
 from kinopt.local.config import constants
+from kinopt.local.utils.timecols import time_columns
 
 from kinopt.local.config.logconf import LazyLogger
 
@@ -39,7 +40,7 @@ def _build_P_initial(full_df, interact_df):
     Raises:
         ValueError: A site of input2 has no row in input1, or input2 lists a site more than once.
     """
-    time = [f'x{i}' for i in range(1, 15)]
+    time = time_columns(full_df.columns)
     P_initial = {}
     P_list = []
     for _, row in interact_df.iterrows():
@@ -89,7 +90,7 @@ def _build_K_data(full_df, interact_df, estimate_missing):
     Raises:
         ValueError: ``estimate_missing`` is true and a kinase has no row in input1.
     """
-    time = [f'x{i}' for i in range(1, 15)]
+    time = time_columns(full_df.columns)
 
     K_index = {}
     K_list = []
