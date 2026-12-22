@@ -6,6 +6,19 @@ All notable changes to **KinOpt** are documented here. Release notes for users a
 This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
 
 
+## 0.12.1 - 2026-12-22
+
+
+### Added
+
+- A declared kinase drive as series, beta_status, an optional baseline share (#22)
+
+### Documentation
+
+- Docs(citation): KinOpt 0.12.0's version DOI (10.5281/zenodo.25543471)
+- Docs(release): kinopt-vis 0.12.0 shows the new parts of a 1.1 bundle
+- Docs(inputs): kinases with incomplete data, both scenarios, declared drive and baseline share (#22)
+
 ## 0.12.0 - 2026-12-22
 
 
@@ -24,6 +37,7 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - **examples:** Use accessions that are not in UniProt; correct the kinopt-vis proposal
 - **fitanalysis:** No crash when all weights are equal; add the study shared with TFOpt
 - The weighted loss is divided by n * sum(w_t * var_t) (loss_version 2) (**breaking**)
+- **bundle:** The symbol of a kinase without data in dropped_kinase_edges
 
 ### Documentation
 
@@ -32,10 +46,12 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 ### Tests
 
 - Test: the second study shared with TFOpt (shared sites, kinases without data, a declared drive)
+- An accepted start may be a worse KKT point, but its loss must show it
 
 ### Build and maintenance
 
 - Remove the unused viz Pixi environment
+- Prepare release 0.12.0
 
 ## 0.11.0 - 2026-11-30
 
