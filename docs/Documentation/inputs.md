@@ -18,6 +18,7 @@ kinopt run my_study
 | `data.xlsx` | those two sheets, and the `meta` sheet with their `time_unit`, `value_type` and `baseline` |
 | `ids.csv` | the ids written by `phoskintime study map` |
 | `network/` | the ptmweave network |
+| `kinopt.toml` | optional: KinOpt's fit settings |
 
 - **The study's files are only read.** Results go to `my_study/results_kinopt` (or `--results-dir`), which PhosKinTime does
   not count as part of the study. The tables KinOpt made are in its `study/` folder.
@@ -31,8 +32,20 @@ kinopt run my_study
 - **Not supported:** a layer from a ptmcurve bundle, a study without a network, and several `state`s of one entity.
 - **A network by reference** must have been built in the folder. KinOpt shows the build command and never runs it, and its
   bundle does not copy such a network.
-- **Fit settings** are KinOpt's defaults, the command's options, or the `[kinopt]` table of a KinOpt config
-  (`--config kinopt.toml`), for example to set `estimate_missing_kinases = false`.
+- **Stale ids:** if the sheets changed after `phoskintime study map`, the run stops and asks you to run it again.
+
+### Fit settings
+
+Put them in `my_study/kinopt.toml`, which is read automatically. Settings it does not name keep KinOpt's defaults:
+
+```toml
+[kinopt]
+n_starts = 64
+estimate_missing_kinases = false
+```
+
+`--config other.toml` replaces this file, and the command's options override both. It cannot name inputs: the study decides
+them. The study's `config.toml` is PhosKinTime's, and KinOpt takes no fit settings from it.
 
 `run_config.json` records the study under `study`: sheets, declarations, condition, replicates and the sha256 of the files.
 
@@ -108,7 +121,8 @@ KinOpt reads the network folder as ptmweave wrote it (`manifest.json`, `nodes`, 
 - **Scores are never weights.** Each source's `score_kind` is read from the manifest and recorded.
 - The network's `input.sha256`, the sha256 of its edges file and its licence summary are written to `run_config.json`, the
   workbook's Metadata sheet and the bundle. `input.sha256` identifies the entity list the network was built for, not its
-  edges; compare `edges_sha256` to know whether two networks have the same edges.
+  edges; compare `edges_sha256` to know whether two networks have the same edges. That is the sha256 of `edges.parquet`, or of
+  `edges.csv` if there is no parquet file; `edges_file` says which. PhosKinTime compares it with its study's network.
 - A kinase without any input1 series stops the run. With `estimate_missing_kinases = false`, every site of such a kinase
   is dropped and listed instead.
 
@@ -128,6 +142,16 @@ probability; other sites have no prior. The strength has no default.
   probability, and is refused. ptmlink publishes no calibration; the prior has only been tested on invented data.
 - ptmlink's scores are **CC BY-NC-SA** data. The licence is written to every output, and the result is non-commercial.
 - The reported objective includes the penalty, which the Summary sheet also gives on its own.
+
+## Open issues
+
+- **ptmcurve bundles.** A study layer from a ptmcurve bundle is refused. To support it, KinOpt would read the rows of
+  `observations.csv` with `used = true` and form fold changes at the bundle's reference time, as PhosKinTime does
+  (`phoskintime/study/sources.py`).
+- **Study folders in the app.** `kinopt-app` takes separate files. It should also accept a zipped study folder, as TFOpt's
+  app does.
+- **Kinases without data.** Whether the default should drop such a kinase, as PhosKinTime does, instead of stopping is
+  not decided.
 
 ## Upgrading from KinOpt 0.11
 

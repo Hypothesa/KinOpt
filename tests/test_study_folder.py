@@ -123,12 +123,28 @@ def test_fit_settings_come_from_a_kinopt_config_not_from_the_study(tmp_path):
     root = write_study(tmp_path / "s")
     cfg = tmp_path / "kinopt.toml"
     cfg.write_text('[kinopt]\ninput1 = "none.csv"\nn_starts = 3\nestimate_missing_kinases = false\n')
-    assert api._study_settings(None, {}) == {}  # the study's [networkmodel] n_starts is PhosKinTime's
-    settings = api._study_settings(cfg, {"n_starts": 1})
+    assert api._study_settings(root, None, {}) == ({}, None)  # the study's [networkmodel] n_starts is PhosKinTime's
+    settings, _ = api._study_settings(root, cfg, {"n_starts": 1})
     assert settings["n_starts"] == 1 and settings["estimate_missing_kinases"] is False
     assert not {"input1", "ids", "network", "results_dir"} & set(settings)
     with pytest.raises(TypeError, match="value_type"):
         api.run_study(root, value_type="log2_fc")
+    # the study's own kinopt.toml is read without being named; --config replaces it
+    own = root / "kinopt.toml"
+    own.write_text('[kinopt]\nn_starts = 5\nloss_type = "base"\n')
+    settings, source = api._study_settings(root, None, {})
+    assert (settings["n_starts"], settings["loss_type"], source) == (5, "base", own)
+    own.write_text('[kinopt]\nloss_type = "base"\n')
+    settings, _ = api._study_settings(root, None, {})
+    assert (settings["n_starts"], settings["jitter_scale"]) == (64, 0.10)  # RunConfig's defaults
+    settings, source = api._study_settings(root, cfg, {})
+    assert (settings["n_starts"], settings["loss_type"], source) == (3, "weighted", cfg)
+    assert "kinopt.toml" in read_study(root).record["files_sha256"]
+    for text, message in (('[kinopt]\nnetwork = "x"\n', "network cannot be set"), ('[kinopt]\nn_start = 2\n', "n_start cannot"),
+                          ('[paths]\ndata_dir = "x"\n', "one table"), ("n_starts = 2\n", "one table")):
+        own.write_text(text)
+        with pytest.raises(InputError, match=message):
+            api._study_settings(root, None, {})
 
 
 # ------------------------------------------------------------------------------------------------ times and values
@@ -287,7 +303,14 @@ def test_ids_come_from_ptm_id_then_the_table_then_the_accession(tmp_path):
     unresolved = api.validate_study(root).checks.set_index("check").loc["unresolved input1 rows"]
     assert unresolved["count"] == 1 and "MK (ambiguous_gene)" in unresolved["detail"]
     write_ids(root, [("", "AK", "", "", "", ACCESSIONS["AK"], "ok", "")])
-    with pytest.raises(InputError, match="not in ids_input.csv"):
+    with pytest.raises(InputError, match=r"ids_input.csv does not list the data's entities \(2 new, 0 gone, e.g. "
+                                         r"\('', 'MK', '', '', ''\)\); run phoskintime study map"):
+        read_study(root)
+    names = [("", g, "", "", "", ACCESSIONS[g], "ok", "") for g in ("AK", "MK", "ZK")]
+    write_ids(root, [*names, ("", "RNAONLY", "", "", "", "", "unknown", "x")])  # may belong to the mRNA sheet
+    assert len(read_study(root).input1) == 6
+    write_ids(root, [*names, ("", "OLD", "S", "5", "phospho", "", "unknown", "x")])
+    with pytest.raises(InputError, match=r"0 new, 1 gone"):
         read_study(root)
     (root / "ids.csv").unlink()
     with pytest.raises(InputError, match="go together"):

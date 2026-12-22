@@ -24,7 +24,7 @@ command line, the library and the GUI give identical results.
 ## `kinopt run`
 
 `kinopt run STUDY` fits a PhosKinTime [study folder](inputs.md#study-folder). The study decides the inputs, so the input
-options are refused; `--condition` chooses one of several conditions, `--config` names a KinOpt config with fit settings,
+options are refused; `--condition` chooses one of several conditions, fit settings come from the study's `kinopt.toml` or the file given with `--config`,
 and the results go to `STUDY/results_kinopt` unless `--results-dir` is given.
 
 Without a study, it reads `config.toml` (the file given with `--config`; else the one above the working directory, or in a clone the

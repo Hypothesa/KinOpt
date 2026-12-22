@@ -29,6 +29,8 @@ from kinopt.local.utils.timecols import format_time, parse_time_header, time_col
 LAYERS = {"protein": False, "phospho": True}
 #: Folder for the results inside the study (PhosKinTime leaves folders named ``results*`` out of a study's files).
 RESULTS_FOLDER = "results_kinopt"
+#: Optional KinOpt settings in the study folder (a ``[kinopt]`` table).
+SETTINGS_FILE = "kinopt.toml"
 IDS_INPUT, IDS = "ids_input.csv", "ids.csv"
 NETWORK_REFERENCE = "network_reference.json"
 _KEY = ["protein", "gene", "residue", "position", "ptm"]
@@ -188,9 +190,9 @@ def _id_table(root: Path) -> dict | None:
     given, mapped = root / IDS_INPUT, root / IDS
     if not given.is_file() and not mapped.is_file():
         return None
-    again = f"run `phoskintime study map {root}`"
+    again = f"run phoskintime study map {root}"
     if not (given.is_file() and mapped.is_file()):
-        raise InputError(f"study: {IDS_INPUT} and {IDS} go together; {again}")
+        raise InputError(f"{root}: {IDS_INPUT} and {IDS} go together; {again}")
     keys = pd.read_csv(given, dtype=str, keep_default_na=False)
     ids = pd.read_csv(mapped, dtype=str, keep_default_na=False)
     if list(keys.columns) != _KEY:
@@ -212,7 +214,20 @@ def _agree(given: str, protein, residue, position, ptm) -> bool:
     return protein == acc and residue in ("", res or "") and position in ("", str(pos or "")) and phospho
 
 
-def _entity(row: dict, site: bool, table: dict | None, where: str) -> dict:
+def _check_entities(root: Path, table: dict, sheets: list) -> None:
+    """Refuse an ids table that does not list the entities of the sheets KinOpt reads (phoskintime's rule and words).
+
+    A listed protein that neither sheet has may belong to the mRNA sheet, which KinOpt does not read; a listed site
+    can only come from the phospho sheet.
+    """
+    want = set().union(*sheets)
+    new, gone = sorted(want - set(table)), sorted(k for k in set(table) - want if any(k[2:]))
+    if new or gone:
+        raise InputError(f"{root / IDS_INPUT} does not list the data's entities ({len(new)} new, {len(gone)} gone, e.g. "
+                         f"{(new or gone)[0]}); run phoskintime study map {root}")
+
+
+def _entity(row: dict, site: bool, table: dict | None, where: str, seen: set) -> dict:
     """The id of one row: ``ptm_id``, else ids.csv, else the accession in ``protein``. Never guessed."""
     residue, position = _text(row.get("residue")).upper(), _text(row.get("position"))
     if _text(row.get("site")):
@@ -236,9 +251,8 @@ def _entity(row: dict, site: bool, table: dict | None, where: str) -> dict:
             raise InputError(f"study: {where}: ptm_id {given!r} and the readable columns ({readable}) disagree")
         cid = label = given
     elif table is not None:
-        entry = table.get(key)
-        if entry is None:
-            raise InputError(f"study: {where}: {label} is not in {IDS_INPUT}; run `phoskintime study map` again")
+        seen.add(key)
+        entry = table.get(key, {"id": None, "status": "unknown", "reason": None})  # refused by _check_entities
         if entry["id"] is None:
             return {"label": label, "id": None, "gene": gene, "status": entry["status"], "reason": entry["reason"] or ""}
         cid, gene = entry["id"], entry["gene"] or gene
@@ -292,7 +306,7 @@ def _fold_changes(x: np.ndarray, times: list, decl: dict, sheet: str) -> tuple[n
     return out, usable
 
 
-def _layer(book, sheet: str, where: dict, site: bool, decl: dict, table) -> tuple[pd.DataFrame, list, list]:
+def _layer(book, sheet: str, where: dict, site: bool, decl: dict, table, seen: set) -> tuple[pd.DataFrame, list, list]:
     """The rows of one sheet as linear fold changes: ``(rows, times in minutes, series without a baseline)``."""
     df = _sheet(book, sheet)
     if "protein" not in df.columns and "ptm_id" not in df.columns:
@@ -310,7 +324,7 @@ def _layer(book, sheet: str, where: dict, site: bool, decl: dict, table) -> tupl
     if other:
         raise InputError(f"study: sheet {sheet!r}: the columns {other} are neither id columns nor times")
     df = _filter(df, where, sheet).reset_index(drop=True)
-    entities = pd.DataFrame([_entity(r, site, table, f"sheet {sheet!r} row {r['_row']}") for r in df.to_dict("records")],
+    entities = pd.DataFrame([_entity(r, site, table, f"sheet {sheet!r} row {r['_row']}", seen) for r in df.to_dict("records")],
                             columns=["label", "id", "gene", "status", "reason"])
     for c in ("condition", "replicate", "state"):
         entities[c] = df[c].map(_text) if c in df.columns else ""
@@ -401,7 +415,7 @@ def read_study(folder, condition=None) -> Study:
         raise InputError(f"study: {root} has no data.xlsx")
     network, network_record = _network(root, st)
     table, declared = _id_table(root), st.get("sources") or {}
-    layers = {}
+    layers, seen = {}, {}
     with pd.ExcelFile(data) as book:
         meta = _meta(book)
         for layer, (sheet, where, named) in sources.items():
@@ -410,7 +424,10 @@ def read_study(folder, condition=None) -> Study:
                     raise InputError(f"study: {data.name} has no sheet {sheet!r}, which feeds the layer {layer!r}")
                 continue
             decl = _declaration(f"sheet {sheet!r}", meta.get(sheet, {}), declared.get(sheet) or {})
-            layers[layer] = (sheet, decl, *_layer(book, sheet, where, LAYERS[layer], decl, table))
+            layers[layer] = (sheet, decl, *_layer(book, sheet, where, LAYERS[layer], decl, table,
+                                                      seen.setdefault(sheet, set())))
+    if table is not None:
+        _check_entities(root, table, list(seen.values()))
     if "phospho" not in layers:
         raise InputError("study: no phospho sheet; KinOpt fits phosphorylation sites")
 
@@ -451,6 +468,7 @@ def read_study(folder, condition=None) -> Study:
                         "residue": [s[1] for s in split], "position": [s[2] for s in split], "ptm": [s[3] for s in split],
                         "status": both["status"], "reason": both["reason"]}).astype({"position": "Int64"})
     files = [config, data, *([mechanism] if mechanism else []), *([root / IDS_INPUT, root / IDS] if table is not None else [])]
+    files += [p for p in [root / SETTINGS_FILE] if p.is_file()]
     record = {"name": str(st.get("name") or root.name), "folder": str(root), "condition": condition,
               "conditions": conditions, "layers": record_layers, "replicates": "mean of the linear fold changes",
               "ids_from": f"ptm_id, then {IDS}" if table is not None else "ptm_id, then the accession in protein",

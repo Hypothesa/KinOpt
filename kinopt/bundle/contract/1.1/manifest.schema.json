@@ -156,6 +156,7 @@
         "format",
         "input_sha256",
         "edges_sha256",
+        "edges_file",
         "licences",
         "sources",
         "edges_used",
@@ -173,6 +174,14 @@
         },
         "edges_sha256": {
           "$ref": "#/$defs/sha256"
+        },
+        "edges_file": {
+          "type": "string",
+          "enum": [
+            "edges.parquet",
+            "edges.csv"
+          ],
+          "description": "the edge table edges_sha256 is of: edges.parquet if the network has it, else edges.csv"
         },
         "licences": {
           "type": "object",

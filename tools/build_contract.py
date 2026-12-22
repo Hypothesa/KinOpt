@@ -222,10 +222,12 @@ ECOSYSTEM = {
         "baseline": {"type": ["number", "null"]}, "fitted_scale": {"type": "string", "const": "linear_fc"},
         "series_without_baseline": {"type": "array", "items": {"type": "string"}}}},
     "network_provenance": {"type": "object", "required": [
-        "format", "input_sha256", "edges_sha256", "licences", "sources", "edges_used", "edges_left_out",
+        "format", "input_sha256", "edges_sha256", "edges_file", "licences", "sources", "edges_used", "edges_left_out",
         "score_used_as_weight", "storage"], "properties": {
         "format": {"type": "string", "const": "ptmweave-network/1"},
         "input_sha256": {"$ref": "#/$defs/sha256"}, "edges_sha256": {"$ref": "#/$defs/sha256"},
+        "edges_file": {"type": "string", "enum": ["edges.parquet", "edges.csv"],
+                       "description": "the edge table edges_sha256 is of: edges.parquet if the network has it, else edges.csv"},
         "licences": LICENCES, "sources": {"type": "object"}, "edges_used": COUNTS,
         "edges_left_out": {"type": "object"}, "score_used_as_weight": {"type": "boolean", "const": False},
         "storage": {"type": "string", "enum": ["copy", "reference"]}, "manifest": {"type": ["string", "null"]}}},

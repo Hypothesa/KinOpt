@@ -436,7 +436,7 @@ def _metadata_sheet(prepared, prior) -> pd.DataFrame:
         "time_unit": "min", "input_time_unit": rec["time"]["time_unit"], "value_type": "linear_fc",
         "input_value_type": rec["values"]["value_type"], "baseline": rec["values"]["baseline"],
         "network_format": prov["format"], "network_input_sha256": prov["input_sha256"],
-        "network_edges_sha256": prov["edges_sha256"], "network_licences": "; ".join(lic["licences"]),
+        "network_edges_sha256": prov["edges_sha256"], "network_edges_file": prov["edges_file"], "network_licences": "; ".join(lic["licences"]),
         "network_non_commercial": lic["non_commercial"], "network_no_redistribution": lic["no_redistribution"],
         "score_used_as_weight": False, "alpha_sign": WEIGHT_SIGNS["alpha"], "beta_sign": WEIGHT_SIGNS["beta"],
         "alpha_prior": "none" if prior is None else f"ptmlink probability, strength {prior.strength:g}",
@@ -446,19 +446,48 @@ def _metadata_sheet(prepared, prior) -> pd.DataFrame:
     return pd.DataFrame({"key": list(rows), "value": list(rows.values())})
 
 
-def _study_settings(config, settings: dict) -> dict:
-    """The fit settings of a study run: the ``[kinopt]`` table of ``config`` (if given), then ``settings``."""
-    fixed = {"input1", "ids", "network", "time_unit", "value_type", "baseline"} & set(settings)
+_STUDY_DECIDES = ("input1", "input2", "ids", "network", "time_unit", "value_type", "baseline")
+
+
+def _study_settings(folder, config, settings: dict) -> tuple[dict, Path | None]:
+    """The fit settings of a study run and the file they were read from.
+
+    ``config`` if given, else the study's own ``kinopt.toml`` if there is one, else no file; then ``settings``. Both
+    files hold a ``[kinopt]`` table. The study's ``config.toml`` is PhosKinTime's and is never used.
+    """
+    import tomllib
+    from kinopt.inputs.study import SETTINGS_FILE
+    fixed = sorted(set(_STUDY_DECIDES) & set(settings))
     if fixed:
-        raise TypeError(f"the study folder decides {', '.join(sorted(fixed))}")
+        raise TypeError(f"the study folder decides {', '.join(fixed)}")
     if config is None:
-        return settings
+        root = Path(folder).expanduser().resolve()
+        config = (root.parent if root.is_file() else root) / SETTINGS_FILE
+        if not config.is_file():
+            return settings, None
+        try:
+            raw = tomllib.loads(config.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise InputError(f"study: cannot read {config}: {exc}") from None
+        table = raw.get("kinopt")
+        if set(raw) != {"kinopt"} or not isinstance(table, dict):
+            raise InputError(f"study: {config} holds one table, [kinopt], with fit settings; found "
+                             f"{', '.join(sorted(raw)) or 'nothing'}")
+        known = {f.name for f in dataclasses.fields(RunConfig)} - {*_STUDY_DECIDES, "results_dir"}
+        wrong = sorted(set(table) - known)
+        if wrong:
+            raise InputError(f"study: {config}: {', '.join(wrong)} cannot be set here (the study folder decides the inputs; "
+                             "other names are not KinOpt settings)")
     # The inputs named here are replaced by the study's; only the other settings are kept.
     c = load_config(config, time_unit="min", value_type="linear_fc", baseline=None)
-    keep = {f.name: getattr(c, f.name) for f in dataclasses.fields(RunConfig)}
-    for name in ("input1", "ids", "network", "time_unit", "value_type", "baseline", "results_dir"):
-        del keep[name]
-    return {**keep, **settings}
+    keep = {f.name: getattr(c, f.name) for f in dataclasses.fields(RunConfig) if f.name not in (*_STUDY_DECIDES, "results_dir")}
+    # load_config keeps the values of old configs without these keys; a study has no old behaviour to keep.
+    named = tomllib.loads(Path(config).read_text(encoding="utf-8")).get("kinopt") or {}
+    named = {**named, **(named.get("modes") or {}).get("local", {})}
+    for f in dataclasses.fields(RunConfig):
+        if f.name in ("n_starts", "jitter_scale") and f.name not in named:
+            keep[f.name] = f.default
+    return {**keep, **settings}, Path(config).resolve()
 
 
 def run_study(folder, condition=None, results_dir=None, config=None, progress=None, quiet=False, **settings) -> RunResult:
@@ -472,7 +501,7 @@ def run_study(folder, condition=None, results_dir=None, config=None, progress=No
         condition (str | None): The condition to fit; needed when the data have several.
         results_dir (str | Path | None): Output folder (default ``<study>/results_kinopt``).
         config (str | Path | None): A KinOpt config.toml for the fit settings; its inputs and results folder are not
-            used. None: the defaults of `RunConfig` (the study's config.toml is PhosKinTime's).
+            used. None: the study's ``kinopt.toml`` if it has one, else the defaults of `RunConfig`.
         progress, quiet: As for `run`.
         **settings: Fit settings, by `RunConfig` field name.
 
@@ -484,8 +513,9 @@ def run_study(folder, condition=None, results_dir=None, config=None, progress=No
         TypeError: A setting that the study decides, or an unknown one.
     """
     from kinopt.inputs.study import RESULTS_FOLDER, read_study, write_study_inputs
-    settings = _study_settings(config, settings)
+    settings, source = _study_settings(folder, config, settings)
     study = read_study(folder, condition)
+    study.record["settings_file"] = None if source is None else str(source)
     out = Path(results_dir) if results_dir is not None else study.folder / RESULTS_FOLDER
     return run(RunConfig(results_dir=out, **write_study_inputs(study, out / "study"), **settings), progress, quiet,
                study=study.record)
@@ -503,8 +533,8 @@ def validate_study(folder, condition=None, config=None) -> ValidationReport:
         ValidationReport: Checks, coverage and the sites a run would skip.
     """
     from kinopt.inputs import read_study
-    settings = _study_settings(config, {})
     try:
+        settings, _ = _study_settings(folder, config, {})
         study = read_study(folder, condition)
     except InputError as exc:
         rows = [{"check": "study readable", "status": "error", "count": 1, "detail": str(exc)}]
