@@ -1,4 +1,4 @@
-# Run bundle (schema 1.1)
+# Run bundle (schema 1.2)
 
 Every KinOpt run writes a **run bundle**: one self-contained folder or zip with the results, the inputs, the
 resolved configuration and the provenance of the run. It is the single input of kinopt-vis and follows the bundle
@@ -6,16 +6,16 @@ conventions of phoskintime-vis. This page is the reference for developers of rea
 
 - Written by every run: `kinopt run`, `kinopt-local`, `kinopt.api.run` and the GUI write
   `<results>/<results folder name>.kinopt.zip` (`RunConfig(bundle=False)` or `kinopt run --no-bundle` skip it).
-- From any results folder of this KinOpt version (folders of 0.11.0: use 0.11.0, which writes schema 1.0): `kinopt bundle <results_dir> [--out DIR] [--zip]`
+- From any results folder of this KinOpt version (folders of 0.12.0 or 0.11.0: use that version): `kinopt bundle <results_dir> [--out DIR] [--zip]`
   (library: `kinopt.bundle.make_bundle`). The results folder is not changed.
 - Checked with `kinopt bundle --check <bundle folder or zip>` (library: `kinopt.bundle.check_bundle`): the manifest
   against the schema, every file's sha256 and size, unlisted or missing files, the core tables, and every table's
   columns, dtypes and nullability against `tables.json`. Plain Python, no extra dependency.
 - The contract is published in the repository as
-  [`contracts/kinopt/1.1/manifest.schema.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.1/manifest.schema.json)
+  [`contracts/kinopt/1.2/manifest.schema.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.2/manifest.schema.json)
   (JSON Schema 2020-12) and
-  [`contracts/kinopt/1.1/tables.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.1/tables.json),
-  in the same format as phoskintime-vis's contracts. Schema 1.0 stays published and is still checked.
+  [`contracts/kinopt/1.2/tables.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.2/tables.json),
+  in the same format as phoskintime-vis's contracts. Schemas 1.0 and 1.1 stay published and are still checked.
 
 !!! warning "Inputs travel with the bundle"
     Inputs up to 50 MB are copied into `provenance/`; larger ones are recorded by sha256 only
@@ -51,7 +51,7 @@ zip).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `bundle_schema` | string | `"1.1"`: the version of this contract (a string, never a number) |
+| `bundle_schema` | string | `"1.2"`: the version of this contract (a string, never a number) |
 | `bundle_id` | string | `kopt-` and 16 hex digits, from the configuration and the run's time |
 | `created_utc` | string | when the bundle was written (`YYYY-MM-DDTHH:MM:SSZ`); `run_created_utc`: when the run finished |
 | `producer` | object | `kinopt_version`, `git_commit`, `git_branch`, `git_dirty` (null outside a git clone), `repository`, `doi` (the concept DOI), `bundle_writer_version` |
@@ -68,13 +68,26 @@ zip).
 | `values` | object | `value_type`, `baseline`, `fitted_scale` (`linear_fc`), `series_without_baseline` |
 | `network_provenance` | object | `format`, `input_sha256` and `edges_sha256` (to compare with a study's network), `licences`, `sources` (per source: `score_kind`, version, licence, edges used and left out), `unmapped`, `edges_left_out` (count per reason), `score_used_as_weight` (`false`), `storage` (`copy` or `reference`), `manifest` |
 | `loss` | object | The fitted loss: `type`, `version` (2, or 1 for the scale of 0.10.0 and 0.11.0), `formula`, `comparable`, and `time_weights` for the weighted loss. Objective values are comparable only with the same type and version. A 1.0 bundle has no `loss`: its version is 1 |
-| `kinase_data` | object | [Kinases without data](inputs.md#kinases-without-data): `fallback` (`drop`, `error` or `drop_sites`), `has_data` (the rule), `kinases_with_data` (`kinase`, `gene`, `data`: `protein`, `phosphosites` or `both`), `kinases_without_data` (`kinase`, `gene`, `lost_sites`), `dropped_edges` (`source_id`, `target_id`), `conditional_sites` (`site_id`, `lost_kinases`, `remaining_kinases`), `sites_without_kinase` and `sites_dropped` (not fitted), `conditional_weights` (what the flag `conditional` on α means) |
+| `kinase_data` | object | [Kinases without data](inputs.md#kinases-with-incomplete-data): `fallback` (`drop`, `error` or `drop_sites`), `has_data` (the rule), `kinases_with_data` (`kinase`, `gene`, `data`: `protein`, `phosphosites` or `both`), `kinases_without_data` (`kinase`, `gene`, `lost_sites`), `dropped_edges` (`source_id`, `target_id`), `conditional_sites` (`site_id`, `lost_kinases`, `remaining_kinases`), `sites_without_kinase` and `sites_dropped` (not fitted), `conditional_weights` (what the flag `conditional` on α means), `declared_drives` (kinases whose series is the study's drive: `kinase`, `gene`, `kind`, `source`, `scale_factor`, `reference_min`, `values`), `drives_not_used` (measured kinases with a drive), `own_site_edges` (kinases acting on their own site) |
+| `baseline_share` | object | `fitted`; if true also `meaning`, `high_above` and `high_sites` ([Baseline share](inputs.md#baseline-share)) |
 | `weight_signs` | object | what the sign of α and β means; negative β are kept |
 | `starts` | object | where every start is: `table`, `params`, `summary`, and the parameter `order` |
 | `alpha_prior` | object or null | the opt-in prior: `source`, `score_kind`, `strength`, hashes, `licences` |
 | `licences` | object | licences the result carries (network and prior): `licences`, `non_commercial`, `no_redistribution`, `notes` |
 | `missing`, `skipped` | array | `{item, reason}`: what is absent and why (e.g. `excluded_edges` when the network may not be redistributed) |
 | `warnings` | array | `{code, message}`, e.g. `input_not_copied` |
+
+## Schema 1.2
+
+1.2 adds to 1.1, and removes or changes nothing:
+
+- `regulator_weights.beta_status`: `fitted`, `fixed_single_series` or `declared_drive`;
+- `edge_weights.baseline_share` and `baseline_high` (null unless a baseline was fitted), and the manifest field `baseline_share`;
+- `declared_drives`, `drives_not_used` and `own_site_edges` in `kinase_data`;
+- `source_gene` and `target_gene` in `excluded_edges`, for display.
+
+A kinase with a declared drive has `component` null in `regulator_weights` and `resim/kinase_series`, like a protein row.
+With a baseline, a what-if must use the equation in `resim/model.json`: $b_i + (1 - b_i) \sum_k \alpha_{ik} a_k$.
 
 ## Schema 1.1
 
@@ -145,6 +158,8 @@ Fitted kinase weights α: one row per (site, kinase) edge. α ∈ \[0, 1] and Σ
 | `kinase` | string | no |  |  |
 | `alpha` | float64 | no |  | α of the edge |
 | `conditional` | bool | no |  | true: the site lost a kinase without data, so its α are conditional on the drop (manifest kinase_data.conditional_weights) |
+| `baseline_share` | float64 | yes |  | b of the site: the part that stays at its reference level; α are the shares of the rest. Null if no baseline was fitted |
+| `baseline_high` | bool | yes |  | b is above 0.95, so the α of the site mean little |
 | `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
 | `gene` | string | yes |  | gene symbol of the protein, for display only |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
@@ -161,6 +176,7 @@ Fitted kinase-component weights β: one row per input1 row of each kinase (compo
 | `beta` | float64 | no |  |  |
 | `lower` | float64 | no |  | lower bound of β |
 | `upper` | float64 | no |  | upper bound of β |
+| `beta_status` | string | no |  | fitted; fixed_single_series: β = 1 because the kinase has one series; declared_drive: that series is the study's declared drive |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
 | `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 | `site_id` | string | yes |  | canonical id of the kinase's own site; null for its protein row |
@@ -601,6 +617,8 @@ The network's enzyme->site edges that were not fitted, with the reason: phosphat
 | `sign` | int64 | no |  |  |
 | `source_db` | string | no |  |  |
 | `reason` | string | no |  |  |
+| `source_gene` | string | yes |  | gene symbol of the enzyme, for display only |
+| `target_gene` | string | yes |  | gene symbol of the site's protein, for display only |
 
 ### `tables/dropped_kinase_edges.parquet`
 

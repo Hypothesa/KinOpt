@@ -31,7 +31,8 @@ The test configuration is in `pytest.ini`. The tests use small synthetic inputs 
 | `tests/test_multistart_selection.py` | Multistart ranking: feasible and successful starts by objective; infeasible starts by violation |
 | `tests/test_input_consistency.py` | Sites without input1 rows, duplicated sites and kinases without series raise errors |
 | `tests/test_named_time_columns.py` | Named times and units, `x1..xN` refused, value types converted to linear fold changes |
-| `tests/test_ecosystem_inputs.py` | Canonical ids, ptmweave's example network (`tests/data/example_network`, invented), the converter, bundle 1.1 and the opt-in prior |
+| `tests/test_incomplete_kinase_data.py` | Kinases with incomplete data: one test per case, the declared drive, `beta_status` and the baseline share, on invented curves with known weights |
+| `tests/test_ecosystem_inputs.py` | Canonical ids, ptmweave's example network (`tests/data/example_network`, invented), the converter, the bundle and the opt-in prior |
 | `tests/test_ode_copy_option.py` | The workbook is copied into `ode_data_dir` only with `--copy_to_ode_data_dir` |
 | `tests/test_start_seed.py` | The starting values come from `start_seed` |
 | `tests/test_multistart_settings.py` | `n_starts` and `jitter_scale` reach the multistart |

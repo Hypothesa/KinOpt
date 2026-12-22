@@ -21,6 +21,9 @@ $\max(0, x)$ (`clip`, the default up to 0.10.0) or $\log(1 + e^x)$ (`softplus`).
   β of a kinase's own sites carry the effect of its (auto)phosphorylation on its activity $a_k$.
 - Constraints: $0 \le \alpha_{ik} \le 1$ with $\sum_k \alpha_{ik} = 1$ for every site; $\beta_{kj}$ between
   `lower_bound` and `upper_bound` with $\sum_j \beta_{kj} = 1$ for every kinase.
+- A kinase with a single series has β = 1 by its constraint; the results mark it as not fitted. See
+  [Kinases with incomplete data](../inputs.md#kinases-with-incomplete-data).
+- Optional: a constant [baseline share](../inputs.md#baseline-share) per site.
 - **Signs.** α is never negative. A negative β is kept in every output: the component counts against the kinase's
   activity (it falls when the activity rises). It is a fitted coefficient, not evidence of inhibition. Network scores are
   recorded, never used as weights.
@@ -105,7 +108,7 @@ without depending on rounding noise. It is also the tolerance of the sibling pac
 tolerance 1e-10 is the one of `kinopt.optimality.checks`; SLSQP keeps the constraints to about 1e-15.
 
 Entities without a canonical id, network sites without an `input1` row and phosphatase edges are listed and not fitted. A
-kinase without any `input1` series is dropped and reported, and the other weights of its sites are flagged as conditional
+kinase without any `input1` series or declared drive is dropped and reported, and the other weights of its sites are flagged as conditional
 (`kinase_data_fallback`, see [Inputs](../inputs.md#kinases-without-data)).
 
 Run it with:

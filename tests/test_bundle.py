@@ -34,7 +34,7 @@ def test_round_trip(results, tmp_path):
     rep = check_bundle(b)
     assert rep.ok, rep.errors
     m = json.loads((b / "manifest.json").read_text())
-    assert m["bundle_schema"] == "1.1" and m["producer"]["kinopt_version"]
+    assert m["bundle_schema"] == "1.2" and m["producer"]["kinopt_version"]
     assert m["config"]["prediction_transform"] == "none" and m["seeds"]["start_seed"] == 20260115
     net = results.network
     assert {i["name"]: i["sha256"] for i in m["inputs"]} == {

@@ -15,6 +15,10 @@ Model (as fitted by ``kinopt.local``), for target site ``i = (protein, psite)`` 
 ``X_kj`` are the input1 rows of kinase ``k``: its protein row (empty/NaN ``Psite``) and its phosphosite
 rows. Pass the same (scaled) input1 table that the fit used.
 
+With a fitted baseline share ``b_i`` (column ``Baseline Share`` of ``alpha``; KinOpt's setting ``baseline_share``) the
+model is ``transform(b_i + (1 - b_i) * sum_k c_ik(t))``, and a contribution is ``(1 - b_i) * alpha_ik * a_k(t)``. The
+baseline is never a kinase: dominance and shares are among the kinases only, and a knockout leaves it in place.
+
 Inputs:
 
 - ``alpha``: "Alpha Values" sheet, columns ``Gene`` (or ``GeneID``/``Protein``), ``Psite``, ``Kinase``,
@@ -210,6 +214,7 @@ class _Model:
     beta_kinases: list[str] = field(default_factory=list)
     targets: dict[tuple[str, str], tuple[list[str], np.ndarray]] = field(default_factory=dict)
     observed: dict[tuple[str, str], np.ndarray] | None = None
+    baseline: dict[tuple[str, str], float] = field(default_factory=dict)  # b per target; absent: none was fitted
 
     def contribution_matrix(self, key) -> tuple[list[str], np.ndarray, np.ndarray]:
         kins, alpha = self.targets[key]
@@ -219,6 +224,8 @@ class _Model:
             a_k = self.kinases.get(k)
             if a_k is not None and not np.isnan(alpha[i]):
                 c[i] = alpha[i] * a_k
+        if key in self.baseline:
+            c *= 1.0 - self.baseline[key]
         return kins, alpha, c
 
 
@@ -275,6 +282,8 @@ def _build(beta, series, time_points, *, alpha=None, observed=None,
         e = pd.DataFrame({"protein": alpha[gcol].map(_norm_id), "psite": alpha[pcol].map(_norm_id),
                           "kinase": alpha[kcol].map(_norm_id),
                           "alpha": pd.to_numeric(alpha[acol], errors="coerce").astype(np.float64)})
+        if "Baseline Share" in alpha:
+            m.baseline = {(g, p): float(b) for g, p, b in zip(e["protein"], e["psite"], alpha["Baseline Share"])}
         if min_alpha > 0.0:  # app: "Min |alpha| edge filter", applied before every computation
             e = e[e["alpha"].abs() >= min_alpha]
         for key, grp in e.groupby(["protein", "psite"], sort=False):
@@ -520,7 +529,7 @@ def reconstruction(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame
     rows = []
     for key in m.targets:
         _, _, c = m.contribution_matrix(key)
-        y = apply_transform(_sum_rows(c), transform)
+        y = apply_transform(_sum_rows(c) + m.baseline.get(key, 0.0), transform)
         obs = m.observed.get(key) if m.observed is not None else None
         for j, tt in enumerate(m.time):
             row = {"protein": key[0], "psite": _out_id(key[1]), "time": float(tt), "value_reconstructed": float(y[j])}
@@ -551,7 +560,7 @@ def _target_stats(m: _Model, n_early: int, n_late: int, transform: str) -> list[
         else:
             for name in ("overall", "early", "mid", "late"):
                 rec[name] = (np.nan, np.nan)
-        pred = apply_transform(_sum_rows(c), transform)
+        pred = apply_transform(_sum_rows(c) + m.baseline.get(key, 0.0), transform)
         rec["pred_auc_abs"] = float(trapezoid(np.abs(pred), m.t_auc))
         rec["pred_peak_abs"] = float(np.max(np.abs(pred))) if not np.isnan(pred).all() else np.nan
         obs = m.observed.get(key) if m.observed is not None else None
@@ -824,13 +833,13 @@ def knockouts(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame, tim
         missing = _missing_row(c)
         acts = np.array([m.kinases.get(k, np.full(len(m.time), np.nan)) for k in kins]).reshape(len(kins), -1)
         acts = np.where(missing[:, None], 0.0, np.nan_to_num(acts, nan=0.0)) if len(kins) else acts
-        a0 = np.where(np.isnan(a), 0.0, a)
+        a0, b = np.where(np.isnan(a), 0.0, a), m.baseline.get(key, 0.0)
         all_missing = bool(missing.all())
 
         def magnitudes(weights):
             if all_missing:
                 return np.nan, np.nan
-            y = apply_transform(weights @ acts, transform)
+            y = apply_transform((1.0 - b) * (weights @ acts) + b, transform)
             return float(trapezoid(np.abs(y), m.t_auc)), float(np.max(np.abs(y)))
 
         base_auc, base_peak = magnitudes(a0)

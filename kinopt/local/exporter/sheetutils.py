@@ -14,7 +14,8 @@ logger = LazyLogger()
 
 def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values, beta_values,
                    result, mse, rmse, mae, mape, r_squared, loss_type="weighted", out_file=None, out_dir=None,
-                   time_points=None, plots=True, summary_extra=None, genes=None, conditional=None):
+                   time_points=None, plots=True, summary_extra=None, genes=None, conditional=None,
+                   beta_status=None, baseline=None, high_baseline=None):
     """Log the fit, draw the per-gene plots and write the results workbook.
 
     Writes ``OUT_FILE`` with the sheets "Alpha Values", "Beta Values", "Summary", "Observed",
@@ -44,6 +45,11 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
         genes (dict | None): Gene symbol per accession, written next to the ids for display.
         conditional (set | None): ``(gene, psite)`` of the sites that lost a kinase without data; the "Conditional"
             column of "Alpha Values" is true for their weights.
+        beta_status (dict | None): Per kinase, how its beta came about (``fitted``, ``fixed_single_series`` or
+            ``declared_drive``): the "Status" column of "Beta Values".
+        baseline (dict | None): Baseline share per ``(gene, psite)``: the columns "Baseline Share" and "Baseline High" of
+            "Alpha Values"; None: not fitted, no such columns.
+        high_baseline (set | None): The sites whose baseline share is flagged as high.
         plots (bool): Draw the per-gene plots.
         summary_extra (dict | None): Further Summary rows (metric name -> value), e.g. the prediction transform.
     """
@@ -52,6 +58,7 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
     time_points = constants.TIME_POINTS if time_points is None else time_points
     genes = genes or {}
     conditional = conditional or set()
+    beta_status = beta_status or {}
     logger.info("Optimized Alpha values:")
     for (gene, psite), kinases in alpha_values.items():
         logger.info(f"Protein {gene}, Psite {psite}:")
@@ -93,13 +100,16 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
             for kinase, value in kinases.items():
                 alpha_list.append({'Gene': gene, 'Psite': psite, 'Kinase': kinase, 'Alpha': value,
                                    'Site ID': site_id(gene, psite), 'Gene Symbol': genes.get(gene),
-                                   'Kinase Symbol': genes.get(kinase), 'Conditional': (gene, psite) in conditional})
+                                   'Kinase Symbol': genes.get(kinase), 'Conditional': (gene, psite) in conditional,
+                                   **({} if baseline is None else {
+                                       'Baseline Share': baseline[(gene, psite)],
+                                       'Baseline High': (gene, psite) in (high_baseline or set())})})
         pd.DataFrame(alpha_list).to_excel(writer, sheet_name="Alpha Values", index=False)
 
         beta_list = []
         for (kinase, psite), value in beta_values.items():
             beta_list.append({'Kinase': kinase, 'Psite': psite, 'Beta': value, 'Site ID': site_id(kinase, psite),
-                              'Kinase Symbol': genes.get(kinase)})
+                              'Kinase Symbol': genes.get(kinase), 'Status': beta_status.get(kinase)})
         pd.DataFrame(beta_list).to_excel(writer, sheet_name="Beta Values", index=False)
 
         summary = {
@@ -135,7 +145,7 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
         residuals_df.to_excel(writer, sheet_name="Residuals", index=False)
 
 
-def export_params_npz(outcomes, path):
+def export_params_npz(outcomes, path, params=None, baseline_share=None):
     """Save the parameters of all multistart runs to a compressed ``.npz`` file.
 
     The archive holds ``params`` (n_starts, n_params), ``fun``, ``seed`` and ``start_id`` (one entry per
@@ -144,10 +154,14 @@ def export_params_npz(outcomes, path):
     Args:
         outcomes (list): ``StartOutcome`` objects from ``multistart_run_optimization``.
         path (str | Path): Output file path.
+        params (ndarray | None): Parameters to save instead of the fitted vectors: with a baseline, the reported α and β,
+            so that the columns are those of the workbook's sheets.
+        baseline_share (ndarray | None): Baseline share per start and site, saved as ``baseline_share``.
     """
     np.savez_compressed(
         path,
-        params=np.stack([o.optimized_params for o in outcomes]),
+        params=np.stack([o.optimized_params for o in outcomes]) if params is None else params,
+        **({} if baseline_share is None else {"baseline_share": baseline_share}),
         fun=np.array([o.fun for o in outcomes]),
         seed=np.array([o.seed for o in outcomes]),
         start_id=np.array([o.start_id for o in outcomes])

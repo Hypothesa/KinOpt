@@ -69,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
     for opt, (field, typ) in _RUN_OPTIONS.items():
         p.add_argument(opt, type=typ, default=None, choices=choices.get(opt),
                        help=f"overrides `{field}` of config.toml")
+    p.add_argument("--baseline-share", action="store_true", default=None,
+                   help="also fit a constant share per site (overrides `baseline_share` of config.toml)")
     p.add_argument("--no-plots", action="store_true", help="skip the plots")
     p.add_argument("--no-fit-analysis", action="store_true", help="skip the fit analysis")
     p.add_argument("--no-report", action="store_true", help="skip organizing the outputs and report.html")
@@ -153,6 +155,7 @@ def _run(args) -> int:
     from kinopt import api
     _check_study_options(args)
     overrides = {field: getattr(args, opt.lstrip("-").replace("-", "_")) for opt, (field, _) in _RUN_OPTIONS.items()}
+    overrides["baseline_share"] = args.baseline_share
     overrides = {k: v for k, v in overrides.items() if v is not None}
     overrides.update(plots=not args.no_plots, fit_analysis=not args.no_fit_analysis, report=not args.no_report,
                      bundle=not args.no_bundle)

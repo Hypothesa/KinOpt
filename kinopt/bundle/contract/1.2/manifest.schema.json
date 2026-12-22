@@ -1,0 +1,918 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bibymaths/KinOpt/contracts/kinopt/1.2/manifest.schema.json",
+  "title": "KinOpt run bundle manifest, bundle_schema 1.2",
+  "type": "object",
+  "required": [
+    "bundle_schema",
+    "bundle_id",
+    "created_utc",
+    "producer",
+    "workflows",
+    "model",
+    "config",
+    "config_sha256",
+    "parameter_order_sha256",
+    "seeds",
+    "inputs",
+    "files",
+    "missing",
+    "skipped",
+    "warnings",
+    "identifiers",
+    "time",
+    "values",
+    "network_provenance",
+    "loss",
+    "kinase_data",
+    "baseline_share",
+    "weight_signs",
+    "alpha_prior",
+    "licences",
+    "starts"
+  ],
+  "properties": {
+    "identifiers": {
+      "type": "object",
+      "required": [
+        "scheme",
+        "unresolved"
+      ],
+      "properties": {
+        "scheme": {
+          "type": "string",
+          "const": "ptmweave"
+        },
+        "key": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "table",
+              "input",
+              "status",
+              "reason"
+            ],
+            "properties": {
+              "table": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "time": {
+      "type": "object",
+      "required": [
+        "input_layout",
+        "time_unit",
+        "times",
+        "times_min"
+      ],
+      "properties": {
+        "input_layout": {
+          "type": "string",
+          "const": "named_times/1"
+        },
+        "time_unit": {
+          "type": "string",
+          "enum": [
+            "min",
+            "h",
+            "s"
+          ]
+        },
+        "times": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "times_min": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "values": {
+      "type": "object",
+      "required": [
+        "value_type",
+        "baseline",
+        "fitted_scale"
+      ],
+      "properties": {
+        "value_type": {
+          "type": "string",
+          "enum": [
+            "linear_fc",
+            "log2_fc",
+            "intensity",
+            "log2_intensity"
+          ]
+        },
+        "baseline": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fitted_scale": {
+          "type": "string",
+          "const": "linear_fc"
+        },
+        "series_without_baseline": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "network_provenance": {
+      "type": "object",
+      "required": [
+        "format",
+        "input_sha256",
+        "edges_sha256",
+        "edges_file",
+        "licences",
+        "sources",
+        "edges_used",
+        "edges_left_out",
+        "score_used_as_weight",
+        "storage"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "ptmweave-network/1"
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "edges_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "edges_file": {
+          "type": "string",
+          "enum": [
+            "edges.parquet",
+            "edges.csv"
+          ],
+          "description": "the edge table edges_sha256 is of: edges.parquet if the network has it, else edges.csv"
+        },
+        "licences": {
+          "type": "object",
+          "required": [
+            "licences",
+            "non_commercial",
+            "no_redistribution"
+          ],
+          "properties": {
+            "licences": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "non_commercial": {
+              "type": "boolean"
+            },
+            "no_redistribution": {
+              "type": "boolean"
+            }
+          }
+        },
+        "sources": {
+          "type": "object"
+        },
+        "edges_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "edges_left_out": {
+          "type": "object"
+        },
+        "score_used_as_weight": {
+          "type": "boolean",
+          "const": false
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "copy",
+            "reference"
+          ]
+        },
+        "manifest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "loss": {
+      "type": "object",
+      "required": [
+        "type",
+        "version",
+        "formula",
+        "comparable"
+      ],
+      "description": "the fitted loss; a bundle without it (schema 1.0) has version 1. Objective values are only comparable with the same type and version",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "base",
+            "weighted",
+            "softl1",
+            "cauchy",
+            "arctan"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "formula": {
+          "type": "string"
+        },
+        "comparable": {
+          "type": "string"
+        },
+        "time_weights": {
+          "type": "string"
+        }
+      }
+    },
+    "kinase_data": {
+      "type": "object",
+      "required": [
+        "fallback",
+        "has_data",
+        "kinases_with_data",
+        "kinases_without_data",
+        "dropped_edges",
+        "conditional_sites",
+        "sites_without_kinase",
+        "sites_dropped",
+        "conditional_weights",
+        "declared_drives",
+        "drives_not_used",
+        "own_site_edges"
+      ],
+      "properties": {
+        "fallback": {
+          "type": "string",
+          "enum": [
+            "drop",
+            "error",
+            "drop_sites"
+          ]
+        },
+        "has_data": {
+          "type": "string"
+        },
+        "kinases_with_data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kinase",
+              "gene",
+              "data"
+            ],
+            "properties": {
+              "kinase": {
+                "type": "string"
+              },
+              "gene": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "type": "string",
+                "enum": [
+                  "protein",
+                  "phosphosites",
+                  "both"
+                ]
+              }
+            }
+          }
+        },
+        "kinases_without_data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kinase",
+              "gene",
+              "lost_sites"
+            ],
+            "properties": {
+              "kinase": {
+                "type": "string"
+              },
+              "gene": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lost_sites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "dropped_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "target_id"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string"
+              },
+              "target_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "conditional_sites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "site_id",
+              "lost_kinases",
+              "remaining_kinases"
+            ],
+            "properties": {
+              "site_id": {
+                "type": "string"
+              },
+              "lost_kinases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remaining_kinases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sites_without_kinase": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sites_dropped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conditional_weights": {
+          "type": "string"
+        },
+        "declared_drives": {
+          "type": "array",
+          "description": "kinases without data whose series is the study's declared drive",
+          "items": {
+            "type": "object",
+            "required": [
+              "kinase",
+              "gene",
+              "kind",
+              "source",
+              "scale_factor",
+              "reference_min",
+              "values"
+            ],
+            "properties": {
+              "kinase": {
+                "type": "string"
+              },
+              "gene": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "expr",
+                  "table",
+                  "pchip"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scale_factor": {
+                "type": "number"
+              },
+              "reference_min": {
+                "type": "number"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "drives_not_used": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "kinases with a declared drive and data: the data were used"
+        },
+        "own_site_edges": {
+          "type": "array",
+          "description": "fitted edges of a kinase onto its own site",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "target_id"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string"
+              },
+              "target_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "baseline_share": {
+      "type": "object",
+      "required": [
+        "fitted"
+      ],
+      "properties": {
+        "fitted": {
+          "type": "boolean"
+        },
+        "meaning": {
+          "type": "string"
+        },
+        "high_above": {
+          "type": "number"
+        },
+        "high_sites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "weight_signs": {
+      "type": "object",
+      "required": [
+        "alpha",
+        "beta"
+      ],
+      "properties": {
+        "alpha": {
+          "type": "string"
+        },
+        "beta": {
+          "type": "string"
+        }
+      }
+    },
+    "alpha_prior": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "source",
+        "score_kind",
+        "strength",
+        "licences"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "const": "ptmlink"
+        },
+        "score_kind": {
+          "type": "string",
+          "const": "probability"
+        },
+        "strength": {
+          "type": "number"
+        },
+        "licences": {
+          "type": "object",
+          "required": [
+            "licences",
+            "non_commercial",
+            "no_redistribution"
+          ],
+          "properties": {
+            "licences": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "non_commercial": {
+              "type": "boolean"
+            },
+            "no_redistribution": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "licences": {
+      "type": "object",
+      "required": [
+        "licences",
+        "non_commercial",
+        "no_redistribution"
+      ],
+      "properties": {
+        "licences": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "non_commercial": {
+          "type": "boolean"
+        },
+        "no_redistribution": {
+          "type": "boolean"
+        }
+      }
+    },
+    "starts": {
+      "type": "object",
+      "required": [
+        "count",
+        "table",
+        "params",
+        "summary",
+        "order"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "table": {
+          "type": "string"
+        },
+        "params": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "order": {
+          "type": "string"
+        }
+      }
+    },
+    "bundle_schema": {
+      "type": "string",
+      "const": "1.2"
+    },
+    "bundle_id": {
+      "type": "string",
+      "pattern": "^kopt-[0-9a-f]{16}$"
+    },
+    "created_utc": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "run_created_utc": {
+      "type": "string"
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "kinopt_version",
+        "git_commit"
+      ],
+      "properties": {
+        "kinopt_version": {
+          "type": "string"
+        },
+        "git_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "git_dirty": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "repository": {
+          "type": "string"
+        },
+        "doi": {
+          "type": "string"
+        },
+        "bundle_writer_version": {
+          "type": "string"
+        }
+      }
+    },
+    "workflows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "local"
+        ]
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": [
+        "model_id"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string"
+        },
+        "variant": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "config": {
+      "type": "object",
+      "required": [
+        "method",
+        "n_starts",
+        "jitter_scale",
+        "start_seed",
+        "prediction_transform"
+      ]
+    },
+    "config_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "parameter_order_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "seeds": {
+      "type": "object",
+      "required": [
+        "start_seed",
+        "base_seed",
+        "starts"
+      ],
+      "properties": {
+        "start_seed": {
+          "type": "integer"
+        },
+        "base_seed": {
+          "type": "integer"
+        },
+        "starts": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "selected_start": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "sha256",
+          "copied"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "copied": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reasoned"
+      }
+    },
+    "skipped": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reasoned"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "reasoned": {
+      "type": "object",
+      "required": [
+        "item",
+        "reason"
+      ],
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "required": [
+        "name",
+        "dtype"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "dtype": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "bytes",
+        "kind"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^(provenance|tables|arrays|resim)/[^/].*$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "provenance",
+            "table",
+            "array",
+            "resim"
+          ]
+        },
+        "table": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          }
+        },
+        "array": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

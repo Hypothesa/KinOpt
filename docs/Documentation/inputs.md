@@ -14,7 +14,7 @@ kinopt run my_study
 | In the folder | What KinOpt takes from it |
 |---|---|
 | `config.toml` | the `[study]` table: names of the other files and `[study.sources]`. The rest is PhosKinTime's and is not used |
-| `mechanism.toml` | which sheet feeds the `protein` and `phospho` layers (`[[observables]]` `sheet`, `where`); without the file, the sheets of these names |
+| `mechanism.toml` | which sheet feeds the `protein` and `phospho` layers (`[[observables]]` `sheet`, `where`), and the [declared drive](#declared-drive) of kinases without data; without the file, the sheets of these names |
 | `data.xlsx` | those two sheets, and the `meta` sheet with their `time_unit`, `value_type` and `baseline` |
 | `ids.csv` | the ids written by `phoskintime study map` |
 | `network/` | the ptmweave network |
@@ -123,13 +123,67 @@ KinOpt reads the network folder as ptmweave wrote it (`manifest.json`, `nodes`, 
   workbook's Metadata sheet and the bundle. `input.sha256` identifies the entity list the network was built for, not its
   edges; compare `edges_sha256` to know whether two networks have the same edges. That is the sha256 of `edges.parquet`, or of
   `edges.csv` if there is no parquet file; `edges_file` says which. PhosKinTime compares it with its study's network.
-- Kinases without data: see [below](#kinases-without-data).
+- Kinases without data: see [below](#kinases-with-incomplete-data).
 
-## Kinases without data
+## Kinases with incomplete data
 
-KinOpt builds a kinase's activity from the kinase's own series, so a kinase of the network needs at least one row in
-input1: its protein or any of its phosphosites. `kinase_data_fallback` decides about the others. The name and the values
-`drop` and `error` are PhosKinTime's.
+KinOpt builds a kinase's activity from the kinase's own series, and decides per kinase, so different cases can occur in one
+input:
+
+| Series of the kinase | α | β | `beta_status` |
+|---|---|---|---|
+| protein and phosphosites | fitted | fitted | `fitted` |
+| two or more phosphosites, no protein ([Scenario A](https://github.com/bibymaths/KinOpt/blob/main/docs/Scenario%20A.pdf)) | fitted | fitted | `fitted` |
+| protein only ([Scenario B](https://github.com/bibymaths/KinOpt/blob/main/docs/Scenario%20B.pdf)), or one phosphosite only | fitted | 1, because β sums to 1 | `fixed_single_series` |
+| none, but the study declares a [drive](#declared-drive) | fitted | 1 | `declared_drive` |
+| none | [`kinase_data_fallback`](#kinases-without-data) | – | – |
+
+A β of 1 with one series is not a result: `beta_status` (workbook: column `Status` of `Beta Values`) says so. Kinase sites
+that were not measured get no β, and a target site without its own series is never fitted.
+
+The two PDFs describe the ideas. KinOpt differs from them in four points:
+
+- It fits all sites together, because β is shared by all sites of a kinase.
+- The baseline is a [share](#baseline-share), not a free constant. A free one would make the prediction 1 + b at the reference
+  time, where every fold change is 1.
+- There is no entropy term. With the sign in the PDFs (−λ Σ α log α, in a loss that is minimized) it would favour a single
+  kinase, the opposite of what their text says; the sign should be plus.
+- The penalties on the time derivative and towards uniform weights are not implemented.
+
+!!! warning "What the data cannot tell"
+    - Kinases of a site with nearly the same curve share their α arbitrarily, also when the fit is good. Compare the starts.
+    - A kinase that acts on its own measured site can explain it with that site's own series. `kinopt validate`, the log and
+      `kinase_data.own_site_edges` in the bundle list such edges.
+
+### Declared drive
+
+A study's `mechanism.toml` can declare the activity of a kinase that was not measured, and PhosKinTime uses it:
+
+```toml
+[[inputs]]
+id = "kinase_drive"
+kind = "table"            # expr, table or pchip
+knots = [0, 30, 240]      # minutes
+values = [1.0, 2.1, 1.4]
+kinases = ["P04637"]      # accessions; without this key: every kinase
+source = "where it comes from"
+```
+
+KinOpt takes the drive at its own times as the kinase's only series.
+
+- **Scale:** the values are divided by the drive's value at the reference time of the sites, because the data are 1 there. A
+  drive that is 0 there, or negative anywhere, stops the run.
+- **Measured kinases keep their data.** PhosKinTime uses the drive for them, so KinOpt warns.
+- **`kinopt_activity`** is computed from KinOpt's own β. If it covers a kinase without data, the run stops.
+- Recorded in `kinase_data.declared_drives`: kind, source, scale factor and values.
+
+The weights then depend on the declared curve, so they are only as good as it is. Separate input files have no drive.
+
+### Kinases without data
+
+A kinase has data if its protein or any of its phosphosites has a row in input1. This is the definition for the whole
+ecosystem. `kinase_data_fallback` decides about a kinase with neither data nor a drive; the name and the values `drop` and
+`error` are PhosKinTime's.
 
 | Value | A kinase without data |
 |---|---|
@@ -141,23 +195,34 @@ input1: its protein or any of its phosphosites. `kinase_data_fallback` decides a
     The α of a site always sum to 1. If a kinase is dropped, its share goes to the kinases that remain, so their weights can
     be too large. They are conditional on the drop: do not compare them with weights fitted to all kinases of the site.
 
-Every run reports:
+| Where | What is reported |
+|---|---|
+| log, `run_config.json` and bundle manifest (`kinase_data`) | the kinases without data, their edges, the sites that lost a kinase and the sites left without one (PhosKinTime gives those its basal rate) |
+| sheet `Dropped Kinase Edges`, bundle table `dropped_kinase_edges` | every dropped edge |
+| column `Conditional` of `Alpha Values`; `conditional` in `edge_weights` and `multistart_parameters` | the flag on the weights |
 
-- the kinases without data and the edges they lost;
-- the sites that lost at least one kinase, with their remaining kinases;
-- the sites left without any kinase, which are not fitted (PhosKinTime gives such sites its basal rate).
+PhosKinTime compares the dropped edges with its own. `estimate_missing_kinases` is the deprecated name of this setting:
+`true` is `error`, `false` is `drop_sites`.
 
-This is in the log, in the workbook's sheet `Dropped Kinase Edges`, in `run_config.json` and in the
-[bundle](bundle.md) (`kinase_data` in the manifest, table `dropped_kinase_edges`). The weights themselves are flagged too:
-the column `Conditional` of the sheet `Alpha Values`, and `conditional` in the bundle's `edge_weights` and
-`multistart_parameters`. The bundle also has the warnings `kinases_without_data` and `conditional_weights`.
+## Baseline share
 
-This is the definition for the whole ecosystem: a kinase has data if its protein or any of its phosphosites is measured. The
-bundle records which of the two each kinase had (`kinase_data.kinases_with_data`: `protein`, `phosphosites` or `both`) and
-the dropped edges, so that PhosKinTime can check that it uses the same edges.
+Off by default. With `baseline_share = true` (`--baseline-share`) every site also gets a part $b_i$ that does not change:
 
-`estimate_missing_kinases` is the deprecated name of this setting. It is still read, with a warning: `true` is `error`,
-`false` is `drop_sites`. A config or `run_config.json` that has it runs as before; one with neither name now gets `drop`.
+$$
+\hat P_i(t) = b_i + (1 - b_i) \sum_k \alpha_{ik}\, a_k(t), \qquad \sum_k \alpha_{ik} = 1, \qquad 0 \le b_i \le 1
+$$
+
+The prediction stays 1 where every series is 1. α are the kinases' shares of the changing part, so readers such as
+PhosKinTime find weights that sum to 1 as before. **PhosKinTime does not use $b_i$.**
+
+- $b_i$ is in the column `Baseline Share` of `Alpha Values` and in `edge_weights.baseline_share`. That of every start is in
+  `multistart_params.npz` (`baseline_share`).
+- Above 0.95 the site hardly follows its kinases and their shares mean little: `Baseline High`, a warning and
+  `baseline_share.high_sites` in the manifest.
+- It needs `scaling_method = "none"` and cannot be combined with the prior on α.
+- If a site lost a kinase, the baseline can take that kinase's share. It is then not a property of the site.
+- It adds one parameter per site. With few times, compare the fit with and without it. It has only been tested on invented
+  data.
 
 ## Optional prior on alpha
 

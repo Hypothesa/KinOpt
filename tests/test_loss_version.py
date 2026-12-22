@@ -172,7 +172,7 @@ def test_old_bundles_have_version_1_and_still_open():
     """A schema 1.0 manifest has no ``loss``; its contract stays supported and unchanged."""
     from kinopt.bundle.contract import SUPPORTED_SCHEMAS, load_contract
     assert "1.0" in SUPPORTED_SCHEMAS and "loss" not in load_contract("1.0")["manifest_schema"]["required"]
-    assert "loss" in load_contract("1.1")["manifest_schema"]["required"]
+    assert "loss" in load_contract()["manifest_schema"]["required"]
 
 
 def test_the_comparison_command_reads_old_files(tmp_path, capsys):

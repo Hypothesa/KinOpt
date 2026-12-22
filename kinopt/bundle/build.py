@@ -3,7 +3,7 @@
 A run bundle is the single input of kinopt-vis. It follows phoskintime-vis's bundle conventions: a folder
 ``<run>.kinopt/`` (optionally zipped to ``<run>.kinopt.zip``) with ``manifest.json`` at the root and the files under
 ``provenance/``, ``tables/`` (Parquet), ``arrays/`` (``.npy``) and ``resim/``. The tables and their columns are defined
-by the contract ``contracts/kinopt/1.1/tables.json``; every table is written with the contract's dtypes, and null
+by the contract ``contracts/kinopt/1.2/tables.json``; every table is written with the contract's dtypes, and null
 means missing (never 0).
 """
 from __future__ import annotations
@@ -107,6 +107,9 @@ def build_tables(results_dir) -> tuple[dict, dict]:
         raise ValueError(f"{results_dir} has no record of its kinases without data; run the fit again")
     if "loss" not in run_config:
         raise ValueError(f"{results_dir} has no record of its loss version; run the fit again")
+    if "baseline_share" not in run_config:
+        raise ValueError(f"{results_dir} was written by KinOpt {run_config.get('kinopt_version')}; write its bundle with that "
+                         "version (contract 1.1), or run the fit again")
     cfg = run_config["config"]
     genes = run_config.get("genes") or {}
     workbook = _find(results_dir, cfg.get("out_file", "kinopt_results.xlsx"))
@@ -123,10 +126,14 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     t["edge_weights"] = pd.DataFrame({"protein": alpha["Gene"], "psite": alpha["Psite"].map(_site),
                                       "kinase": alpha["Kinase"], "alpha": alpha["Alpha"],
                                       "conditional": alpha["Conditional"].astype(bool)})
+    has_baseline = bool(run_config["baseline_share"]["fitted"])
+    t["edge_weights"]["baseline_share"] = alpha["Baseline Share"].astype(float) if has_baseline else np.nan
+    t["edge_weights"]["baseline_high"] = alpha["Baseline High"].astype(bool) if has_baseline else None
     if run_config.get("alpha_prior"):
         t["edge_weights"]["alpha_prior"] = pd.Series(run_config["alpha_prior"]["means"], dtype="float64")
     t["regulator_weights"] = pd.DataFrame({"kinase": beta["Kinase"], "component": beta["Psite"].map(_site),
-                                           "beta": beta["Beta"], "lower": lower, "upper": upper})
+                                           "beta": beta["Beta"], "lower": lower, "upper": upper,
+                                           "beta_status": beta["Status"]})
 
     summ_path = _find(results_dir, "multistart_summary.csv")
     npz_path = _find(results_dir, "multistart_params.npz")
@@ -150,6 +157,8 @@ def build_tables(results_dir) -> tuple[dict, dict]:
         r.append(float(np.max(np.maximum(np.maximum(lo - x, x - hi), 0.0), initial=0.0)))
         residual.append(max(r))
     residual = np.array(residual)
+    if has_baseline:  # the reported α are scaled to sum 1: the fit's own violation (a sum of squares) counts
+        residual = np.maximum(residual, np.sqrt(ms.set_index("start_id").loc[start_ids, "constr_violation"].to_numpy(float)))
     succ = ms.set_index("start_id").loc[start_ids, "success"].astype(bool).to_numpy()
     selected = int(run_config.get("selected_start", int(start_ids[np.argmin(funs)])))
     by_start = ms.set_index("start_id").loc[start_ids]
@@ -235,7 +244,10 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     t.update(analysis_tables(RunData(alpha, beta, series, observed, estimated, tp, transform, (lower, upper),
                                      run_config, workbook)))
     if not (run_config["network_provenance"]["licences"]["no_redistribution"] or _by_reference(run_config)):
-        t["excluded_edges"] = pd.read_csv(_find(results_dir, "network_edges_not_fitted.csv"))
+        out = pd.read_csv(_find(results_dir, "network_edges_not_fitted.csv"))
+        for side in ("source", "target"):
+            out[f"{side}_gene"] = [genes.get(str(i).split("-")[0]) for i in out[f"{side}_id"]]
+        t["excluded_edges"] = out
 
     context = {"run_config": run_config, "workbook": workbook, "results_dir": results_dir, "params": params,
                "param_labels": [" ".join(str(x) for x in lab if x is not None) for lab in labels],
@@ -386,6 +398,12 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
                          f"kinase_data_fallback = {data['fallback']}: {len(data['kinases_without_data'])} kinase(s) without data and "
                          f"{len(data['dropped_edges'])} edge(s) dropped; {len(data['sites_without_kinase']) + len(data['sites_dropped'])} "
                          "site(s) not fitted (dropped_kinase_edges)"})
+    if data["declared_drives"]:
+        warnings.append({"code": "declared_drives", "message": "the series of " + ", ".join(
+            d["kinase"] for d in data["declared_drives"]) + " is the study's declared drive, not a measurement"})
+    if rc["baseline_share"].get("high_sites"):
+        warnings.append({"code": "baseline_high", "message": f"{len(rc['baseline_share']['high_sites'])} site(s) have a baseline "
+                         f"share above {rc['baseline_share']['high_above']:g}: the shares of their kinases mean little"})
     if data["conditional_sites"]:
         warnings.append({"code": "conditional_weights", "message":
                          f"{len(data['conditional_sites'])} site(s) lost a kinase: " + data["conditional_weights"]})
@@ -439,6 +457,10 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
              "series": "resim/kinase_series.parquet (kinase, component, time, value); component null = protein",
              "constraints": {"alpha": "sum over a site's kinases = 1, 0 <= alpha <= 1",
                              "beta": "sum over a kinase's components = 1, lower <= beta <= upper"}}
+    if rc["baseline_share"]["fitted"]:
+        model["equation"] = "prediction_i(t) = transform(b_i + (1 - b_i) * sum_k alpha_ik * sum_j beta_kj * X_kj(t))"
+        model["baseline"] = "tables/edge_weights.parquet (protein, psite, baseline_share): b_i, the same in every row of a site"
+        model["constraints"]["baseline"] = "0 <= b_i <= 1"
     path = staging / "resim" / "model.json"
     path.write_text(json.dumps(model, indent=2))
     record(path, "resim")
@@ -468,6 +490,7 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
                                "manifest": next((i.get("path") for i in inputs if i["name"] == "network_manifest"), None)},
         "loss": rc["loss"],
         "kinase_data": data,
+        "baseline_share": rc["baseline_share"],
         "weight_signs": rc["weight_signs"],
         "alpha_prior": None if prior is None else {k: v for k, v in prior.items() if k != "means"},
         "licences": _licences(network, prior),
