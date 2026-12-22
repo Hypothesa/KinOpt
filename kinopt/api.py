@@ -84,6 +84,8 @@ class RunConfig:
         bundle (bool): Write the run bundle ``<results_dir>/<results_dir name>.kinopt.zip`` (see ``kinopt.bundle``).
         alpha_prior (Path | None): Opt-in prior on α: a ptmlink bundle with calibrated probabilities (CC BY-NC-SA
             data; the licence is recorded in the results). None: no prior.
+        control_protein (str | None): Protein of the table ``control_dag`` (its sites and their kinases), as an accession or
+            a gene symbol of a fitted site. None: the table is empty.
         alpha_prior_strength (float | None): Weight of the prior's penalty; required with ``alpha_prior``.
         kinase_data_fallback (str): A kinase with neither a protein nor a site series: ``drop`` (default: only that
             kinase; the site keeps its others, and their α are flagged as conditional), ``error`` (the run stops) or
@@ -123,6 +125,7 @@ class RunConfig:
     alpha_prior: Path | None = None
     alpha_prior_strength: float | None = None
     kinase_data_fallback: str = "drop"
+    control_protein: str | None = None
 
     def __post_init__(self):
         for name in _PATH_FIELDS:
@@ -148,6 +151,7 @@ class RunConfig:
         self.value_type = value_type_name(self.value_type)
         if self.baseline == "":
             self.baseline = None
+        self.control_protein = str(self.control_protein or "").strip() or None
         self.time_points = None if not self.time_points else [float(t) for t in self.time_points]
         if (self.alpha_prior is None) != (self.alpha_prior_strength is None):
             raise ValueError("alpha_prior and alpha_prior_strength are set together")
@@ -169,6 +173,21 @@ class RunConfig:
     def replace(self, **overrides) -> "RunConfig":
         """Return a copy with some settings changed (unknown names raise TypeError)."""
         return dataclasses.replace(self, **_fallback_settings(overrides))
+
+
+def _control_protein(name, fitted, genes) -> str | None:
+    """The accession of ``control_protein`` among the proteins with a fitted site; None if none is configured.
+
+    Raises:
+        InputError: No protein with a fitted site has this accession or symbol, or several have the symbol.
+    """
+    if name is None:
+        return None
+    hits = [name] if name in fitted else sorted(a for a in fitted if genes.get(a) == name)
+    if len(hits) != 1:
+        what = f"is the symbol of several: {', '.join(hits)}; give the accession" if hits else "has no fitted site"
+        raise InputError(f"control_protein {name!r} {what}")
+    return hits[0]
 
 
 def _fallback_settings(settings: dict) -> dict:
@@ -676,6 +695,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     full_df.to_csv(out_dir / FITTED_SERIES, index=False)
     prepared.excluded_edges.to_csv(out_dir / "network_edges_not_fitted.csv", index=False)
     P_initial, P_array = build_P_initial(full_df, interact_df)
+    control_protein = _control_protein(c.control_protein, {g for g, _ in P_initial}, genes)
     K_index, K_array, _ = build_K_data(full_df, interact_df, c.kinase_data_fallback == "error")
     _, K_data, K_indices, K_indptr = convert_to_sparse(K_array)
     (unique_kinases, gene_kinase_counts, gene_alpha_starts, gene_kinase_idx, total_alpha,
@@ -801,6 +821,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted(set(prepared.series["GeneID"])) if a in genes},
         "loss": loss_record(c.loss_type, c.loss_version),
+        "control_protein": control_protein,
         "weight_signs": WEIGHT_SIGNS,
         "alpha_prior": None if prior is None else {**prior.record, "means": [None if m != m else m for m in prior.mean.tolist()]},
         "negative_predictions": {"sites": int(pred_check["negative"].sum()),

@@ -1022,7 +1022,7 @@ def network_nodes(edges: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([kin[cols], tar[cols]], ignore_index=True)
 
 
-def control_dag(ko: pd.DataFrame, protein: str = "EGFR", *, topk_per_site: int = 17,
+def control_dag(ko: pd.DataFrame, protein: str, *, topk_per_site: int = 17,
                 min_effect: float = 1e-10) -> pd.DataFrame:
     """Edges of the app's control DAG ``protein -> site -> kinase`` (``build_egfr_control_dag``).
 
@@ -1033,7 +1033,7 @@ def control_dag(ko: pd.DataFrame, protein: str = "EGFR", *, topk_per_site: int =
 
     Args:
         ko (pandas.DataFrame): Output of ``knockouts``.
-        protein (str): Root protein.
+        protein (str): Root protein, as named in ``ko`` (an accession in the tables of a run); there is no default.
         topk_per_site (int): Kinases kept per site.
         min_effect (float): Minimum ``|delta_auc_abs|``.
 

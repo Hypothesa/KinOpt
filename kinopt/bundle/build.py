@@ -375,6 +375,8 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
     if prior is not None and prior["licences"].get("no_redistribution"):
         warnings.append({"code": "no_redistribution", "message": "the prior on alpha is derived from data that may not be "
                          "redistributed, and edge_weights lists its means: do not share this bundle"})
+    if not rc.get("control_protein"):
+        skipped.append({"item": "rows of table control_dag", "reason": "no protein was chosen (setting control_protein)"})
     if rc["loss"]["version"] == 1:
         warnings.append({"code": "loss_version_1", "message": "fitted with loss_version = 1, only to reproduce an old run; "
                          "with the weighted loss it can stop far from the best fit (KNOWN_ISSUES.md, KO1)"})

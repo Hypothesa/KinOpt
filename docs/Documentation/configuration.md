@@ -34,6 +34,7 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 | `value_type` | required | What input1's values are: `linear_fc`, `log2_fc`, `intensity` or `log2_intensity` |
 | `baseline` | — | Intensities only: the reference time in `time_unit`, or `"first"` |
 | `alpha_prior`, `alpha_prior_strength` | — | Opt-in [prior on α](inputs.md#optional-prior-on-alpha); set both or neither |
+| `control_protein` | — | Protein of the bundle table `control_dag` (its sites and their kinases): accession or gene symbol of a protein with a fitted site. Not set: the table is empty |
 | `out_file` | `kinopt_results.xlsx` | Results workbook name |
 | `time_points` | — | Optional check: the times (minutes) input1 must have. The times come from input1's headers; there is no default grid |
 | `lower_bound`, `upper_bound` | -4.0, 4.0 | Bounds of β (α is always between 0 and 1) |

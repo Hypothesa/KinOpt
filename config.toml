@@ -91,6 +91,9 @@ start_seed = 20260115
 n_starts = 64
 jitter_scale = 0.10
 
+# Protein of the table control_dag (its sites and their kinases): accession or gene symbol; without it the table is empty
+# control_protein = "P04637"
+
 # Opt-in prior on alpha from a ptmlink bundle with calibrated probabilities (CC BY-NC-SA data: the licence is
 # recorded in the results). Both keys are needed; the strength has no default.
 # alpha_prior = "ptmlink"

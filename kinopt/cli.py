@@ -19,6 +19,7 @@ _RUN_OPTIONS = {
     "--start-seed": ("start_seed", int), "--loss-type": ("loss_type", str), "--loss-version": ("loss_version", int),
     "--lower-bound": ("lower_bound", float), "--upper-bound": ("upper_bound", float),
     "--prediction-transform": ("prediction_transform", str), "--n-jobs": ("n_jobs", int),
+    "--control-protein": ("control_protein", str),
     "--alpha-prior": ("alpha_prior", Path), "--alpha-prior-strength": ("alpha_prior_strength", float),
 }
 _INPUT_OPTIONS = ("--input1", "--network", "--ids", "--time-unit", "--value-type", "--baseline")

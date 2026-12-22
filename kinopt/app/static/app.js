@@ -12,7 +12,7 @@ const LABELS = {
   split_point: 'Split point (temporal scaling)', segment_points: 'Segment points (segmented scaling)',
   time_points: 'Time points (min)', n_jobs: 'Parallel workers (-1: all cores)',
   init_strategy: 'Multistart starting points', plots: 'Plots', fit_analysis: 'Fit analysis',
-  report: 'HTML report and folders',
+  report: 'HTML report and folders', loss_version: 'Loss version', control_protein: 'Protein of the control graph',
 };
 const HELP = {
   value_type: 'KinOpt fits linear fold changes; log2 values are converted, intensities divided by their baseline',
@@ -20,6 +20,8 @@ const HELP = {
   prediction_transform: 'none = x (default; negative predictions are flagged); clip = max(0, x) (default up to 0.10.0); softplus = log(1 + exp(x))',
   n_starts: 'starts of the multistart; the best feasible one is kept',
   loss_type: 'weighted is the default objective',
+  loss_version: '2; 1 only reproduces runs of 0.10.0 and 0.11.0',
+  control_protein: 'optional: accession or gene symbol of a protein with a fitted site, for the table control_dag',
 };
 const TABLES = [
   ['metrics', 'Objective and metrics'], ['convergence', 'Convergence'], ['multistart', 'Starts'],

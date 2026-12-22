@@ -103,8 +103,7 @@ def analysis_tables(run: RunData) -> dict:
     ko = an.knockouts(a, b, s, tp, renormalize=True, transform="none")
     frag = an.target_fragility(a, b, s, tp, observed=run.observed, transform="none")
     edges = an.network_edges(a, ko, frag)
-    # The control DAG's default root is EGFR; the tables hold accessions.
-    root = next((acc for acc, g in (run.run_config.get("genes") or {}).items() if g == "EGFR"), "EGFR")
+    root = run.run_config.get("control_protein")  # the accession of the configured protein, or None
     tables = {
         "kinase_activity": an.kinase_activity(b, s, tp),
         "kinase_activity_summary": an.kinase_activity_summary(b, s, tp, beta_bound=bb),
@@ -120,7 +119,7 @@ def analysis_tables(run: RunData) -> dict:
         "bound_pressure": an.bound_pressure(b, beta_bound=bb),
         "network_edges": edges,
         "network_nodes": an.network_nodes(edges),
-        "control_dag": an.control_dag(ko, protein=root),
+        "control_dag": an.control_dag(ko if root else ko.iloc[:0], protein=root or ""),
         "curve_similarity": an.curve_similarity(run.observed, run.estimated, tp),
     }
     genes = run.run_config.get("genes") or {}

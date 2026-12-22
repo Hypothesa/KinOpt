@@ -42,6 +42,7 @@ repository's) and applies the options given on the command line:
 | `--jitter-scale` | `jitter_scale` | fraction of each bound's span |
 | `--start-seed` | `start_seed` | integer |
 | `--loss-type` | `loss_type` | `base`, `weighted`, `softl1`, `cauchy`, `arctan` |
+| `--control-protein` | `control_protein` | accession or gene symbol; optional |
 | `--loss-version` | `loss_version` | 2 (default), or 1 to reproduce a run of 0.10.0 or 0.11.0 |
 | `--lower-bound`, `--upper-bound` | bounds of β | numbers |
 | `--prediction-transform` | `prediction_transform` | `none` (default), `clip`, `softplus` |

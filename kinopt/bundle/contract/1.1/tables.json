@@ -1437,7 +1437,7 @@
     },
     "control_dag": {
       "core": false,
-      "description": "Protein → site → kinase control graph from the knockouts (the former EGFR DAG); empty if the protein has no knockout effects.",
+      "description": "Sites and kinases of one protein (setting control_protein), from the knockouts; empty if no protein was chosen or it has no knockout effects.",
       "columns": [
         {
           "name": "source",

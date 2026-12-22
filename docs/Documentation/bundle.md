@@ -115,7 +115,7 @@ writes the same tables as CSV). A viewer redraws them from the tables.
 | Target reconstruction and contributions | `observed`, `estimated`, `contributions`, `edge_load` | series vs `time`; contributions of the kinases with `rank_in_target <= 8` |
 | β-site detail of a kinase | `kinase_site_detail` | filter on `kinase` |
 | Alpha network (kinase → target), activating / suppressing edges | `network_edges`, `network_nodes` | edge width from `weight`, colour from `sign`; node size from `degree` |
-| EGFR control logic DAG | `control_dag` | edges `source` → `target`, width `weight`, solid / dashed by `sign` |
+| EGFR control logic DAG (now for the protein set as `control_protein`) | `control_dag` | edges `source` → `target`, width `weight`, solid / dashed by `sign` |
 | Latent kinase activity summary (CSV) | `kinase_activity_summary` | table |
 | Target dominant kinases (CSV) | `target_dominance` + `target_fragility` | table (dominance per time window, long format) |
 | Kinase load (CSV) | `kinase_load` | table |
@@ -558,7 +558,7 @@ Network nodes (kinases and sites) with degree.
 
 ### `tables/control_dag.parquet`
 
-Protein → site → kinase control graph from the knockouts (the former EGFR DAG); empty if the protein has no knockout effects.
+Sites and kinases of one protein (setting control_protein), from the knockouts; empty if no protein was chosen or it has no knockout effects.
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|

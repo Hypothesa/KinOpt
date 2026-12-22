@@ -161,8 +161,8 @@ TABLES = {
     "network_nodes": {"core": False, "description": "Network nodes (kinases and sites) with degree.",
                       "columns": [c("node", S), c("kind", S), c("protein", S, True), c("psite", S, True),
                                   c("is_dominant", B, True), c("degree", I)]},
-    "control_dag": {"core": False, "description": "Protein → site → kinase control graph from the knockouts (the "
-                    "former EGFR DAG); empty if the protein has no knockout effects.",
+    "control_dag": {"core": False, "description": "Sites and kinases of one protein (setting control_protein), from the "
+                    "knockouts; empty if no protein was chosen or it has no knockout effects.",
                     "columns": [c("source", S), c("target", S), c("source_kind", S), c("target_kind", S),
                                 c("psite", S, True), c("kinase", S, True), c("weight", F, True), c("sign", F, True),
                                 c("delta_auc_abs", F, True)]},
