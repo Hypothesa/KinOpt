@@ -1,6 +1,44 @@
 # Inputs
 
-A run reads three inputs and two declarations. Nothing about the data is assumed.
+KinOpt reads either a [study folder](#study-folder) or separate files. Nothing about the data is assumed.
+
+## Study folder
+
+A PhosKinTime study folder is enough on its own:
+
+```bash
+kinopt validate my_study
+kinopt run my_study
+```
+
+| In the folder | What KinOpt takes from it |
+|---|---|
+| `config.toml` | the `[study]` table: names of the other files and `[study.sources]`. The rest is PhosKinTime's and is not used |
+| `mechanism.toml` | which sheet feeds the `protein` and `phospho` layers (`[[observables]]` `sheet`, `where`); without the file, the sheets of these names |
+| `data.xlsx` | those two sheets, and the `meta` sheet with their `time_unit`, `value_type` and `baseline` |
+| `ids.csv` | the ids written by `phoskintime study map` |
+| `network/` | the ptmweave network |
+
+- **The study's files are only read.** Results go to `my_study/results_kinopt` (or `--results-dir`), which PhosKinTime does
+  not count as part of the study. The tables KinOpt made are in its `study/` folder.
+- **Times:** both sheets must have the same times, also when their units differ. KinOpt fits them together on one set of
+  times, so other studies stop with an error; no time is interpolated or dropped.
+- **Replicates** are averaged after their conversion to linear fold changes. If a replicate has no value at a time, the
+  mean is that of the others; if none has one, the run stops.
+- **Conditions:** a study with several needs `--condition NAME`.
+- **Ids:** a row's `ptm_id`, else its id in `ids.csv`, else a UniProt accession in `protein`. Unresolved rows are listed and
+  not fitted.
+- **Not supported:** a layer from a ptmcurve bundle, a study without a network, and several `state`s of one entity.
+- **A network by reference** must have been built in the folder. KinOpt shows the build command and never runs it, and its
+  bundle does not copy such a network.
+- **Fit settings** are KinOpt's defaults, the command's options, or the `[kinopt]` table of a KinOpt config
+  (`--config kinopt.toml`), for example to set `estimate_missing_kinases = false`.
+
+`run_config.json` records the study under `study`: sheets, declarations, condition, replicates and the sha256 of the files.
+
+## Separate files
+
+A run on separate files reads three inputs and two declarations.
 
 | Input | What it is |
 |---|---|

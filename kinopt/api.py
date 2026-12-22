@@ -446,7 +446,80 @@ def _metadata_sheet(prepared, prior) -> pd.DataFrame:
     return pd.DataFrame({"key": list(rows), "value": list(rows.values())})
 
 
-def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
+def _study_settings(config, settings: dict) -> dict:
+    """The fit settings of a study run: the ``[kinopt]`` table of ``config`` (if given), then ``settings``."""
+    fixed = {"input1", "ids", "network", "time_unit", "value_type", "baseline"} & set(settings)
+    if fixed:
+        raise TypeError(f"the study folder decides {', '.join(sorted(fixed))}")
+    if config is None:
+        return settings
+    # The inputs named here are replaced by the study's; only the other settings are kept.
+    c = load_config(config, time_unit="min", value_type="linear_fc", baseline=None)
+    keep = {f.name: getattr(c, f.name) for f in dataclasses.fields(RunConfig)}
+    for name in ("input1", "ids", "network", "time_unit", "value_type", "baseline", "results_dir"):
+        del keep[name]
+    return {**keep, **settings}
+
+
+def run_study(folder, condition=None, results_dir=None, config=None, progress=None, quiet=False, **settings) -> RunResult:
+    """Run the fit on a PhosKinTime study folder (see `kinopt.inputs.read_study`).
+
+    The study's own files are only read. The tables made from them are written to ``<results_dir>/study/`` and fitted
+    by `run`, so the results and the bundle are those of any other run; ``run_config.json`` also has ``study``.
+
+    Args:
+        folder (str | Path): The study folder.
+        condition (str | None): The condition to fit; needed when the data have several.
+        results_dir (str | Path | None): Output folder (default ``<study>/results_kinopt``).
+        config (str | Path | None): A KinOpt config.toml for the fit settings; its inputs and results folder are not
+            used. None: the defaults of `RunConfig` (the study's config.toml is PhosKinTime's).
+        progress, quiet: As for `run`.
+        **settings: Fit settings, by `RunConfig` field name.
+
+    Returns:
+        RunResult: Summary of the run.
+
+    Raises:
+        InputError: The study cannot be read, or its data cannot be fitted.
+        TypeError: A setting that the study decides, or an unknown one.
+    """
+    from kinopt.inputs.study import RESULTS_FOLDER, read_study, write_study_inputs
+    settings = _study_settings(config, settings)
+    study = read_study(folder, condition)
+    out = Path(results_dir) if results_dir is not None else study.folder / RESULTS_FOLDER
+    return run(RunConfig(results_dir=out, **write_study_inputs(study, out / "study"), **settings), progress, quiet,
+               study=study.record)
+
+
+def validate_study(folder, condition=None, config=None) -> ValidationReport:
+    """`validate_config` for a study folder; nothing is written.
+
+    Args:
+        folder (str | Path): The study folder.
+        condition (str | None): The condition to fit.
+        config (str | Path | None): As for `run_study`.
+
+    Returns:
+        ValidationReport: Checks, coverage and the sites a run would skip.
+    """
+    from kinopt.inputs import read_study
+    settings = _study_settings(config, {})
+    try:
+        study = read_study(folder, condition)
+    except InputError as exc:
+        rows = [{"check": "study readable", "status": "error", "count": 1, "detail": str(exc)}]
+        return ValidationReport(pd.DataFrame(rows), {}, pd.DataFrame(columns=["GeneID", "Psite", "reason"]))
+    report = validate_inputs(study.input1, study.network, study.ids, "min", "linear_fc", None, settings.get("time_points"),
+                             settings.get("estimate_missing_kinases", True))
+    lost = [s for v in study.record["layers"].values() for s in v["series_without_baseline"]]
+    rows = [{"check": "study readable", "status": "ok", "count": 0, "detail": f"condition {study.record['condition']}"},
+            {"check": "study series without a baseline value", "status": "warning" if lost else "ok", "count": len(lost),
+             "detail": ", ".join(lost[:10])}]
+    report.checks = pd.concat([pd.DataFrame(rows), report.checks], ignore_index=True)
+    return report
+
+
+def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     """Run the fit with a RunConfig and write the results to ``config.results_dir``.
 
     Writes the same outputs as the command line: the workbook (sheets Alpha Values, Beta Values, Summary,
@@ -460,6 +533,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         progress (callable | None): Called as ``progress(done, total, outcome)`` each time a start finishes.
         quiet (bool): Show only warnings and errors on the console (and no report tables); the log file in
             ``<results_dir>/logs`` is complete either way.
+        study (dict | None): The record of the study folder the inputs were made from (set by `run_study`).
 
     Returns:
         RunResult: Summary of the run.
@@ -502,6 +576,9 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     c = c.replace(time_points=prepared.time_points)  # the resolved configuration has the times, in minutes
     genes = prepared.genes
     _log_inputs(prepared, logger)
+    for layer in (study or {}).get("layers", {}).values():
+        for s in layer["series_without_baseline"]:
+            logger.warning(f"Study sheet {layer['sheet']!r}: {s} has no value at the baseline; left out")
     check_kinases(prepared.series, prepared.interactions)
     seg = c.segment_points if c.scaling_method == "segmented" else None
     full_df, interact_df, _ = load_and_scale_data(c.scaling_method, c.split_point, seg, prepared)
@@ -617,6 +694,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         "selected_start": int(best.start_id),
         "inputs": inputs_used,
         **prepared.record,
+        **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted(set(prepared.series["GeneID"])) if a in genes},
         "weight_signs": WEIGHT_SIGNS,
         "alpha_prior": None if prior is None else {**prior.record, "means": [None if m != m else m for m in prior.mean.tolist()]},

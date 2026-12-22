@@ -29,6 +29,24 @@ def _add_config(p):
                    help="config.toml to read (default: the one above the working directory, or in the clone)")
 
 
+def _add_study(p):
+    p.add_argument("study", type=Path, nargs="?", default=None, metavar="STUDY",
+                   help="PhosKinTime study folder: its data, ids and network are the inputs (it is only read)")
+    p.add_argument("--condition", default=None, help="the study's condition to fit, if it has several")
+
+
+def _check_study_options(args) -> None:
+    """Refuse options that do not go with (or without) a study folder."""
+    from kinopt.inputs import InputError
+    if args.study is None:
+        if args.condition is not None:
+            raise InputError("--condition goes with a study folder: kinopt run STUDY --condition NAME")
+        return
+    given = [o for o in _INPUT_OPTIONS if getattr(args, o.lstrip("-").replace("-", "_")) is not None]
+    if given:
+        raise InputError(f"the study folder decides the inputs; remove {', '.join(given)}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser of the ``kinopt`` command."""
     parser = argparse.ArgumentParser(prog="kinopt", description=__doc__.splitlines()[0])
@@ -36,7 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"kinopt {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("run", help="fit the model (settings from config.toml, overridable here)")
+    p = sub.add_parser("run", help="fit the model: a study folder, or the files of config.toml (overridable here)")
+    _add_study(p)
     _add_config(p)
     from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
     from kinopt.inputs import VALUE_TYPES
@@ -61,7 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-input-mb", type=float, default=50.0,
                    help="inputs larger than this are referenced by sha256, not copied (default 50)")
 
-    p = sub.add_parser("validate", help="check input1, the ids and the network before a run")
+    p = sub.add_parser("validate", help="check a study folder, or input1, the ids and the network, before a run")
+    _add_study(p)
     _add_config(p)
     for opt in _INPUT_OPTIONS:
         field, typ = _RUN_OPTIONS[opt]
@@ -129,12 +149,15 @@ def _similarity(args) -> int:
 
 def _run(args) -> int:
     from kinopt import api
+    _check_study_options(args)
     overrides = {field: getattr(args, opt.lstrip("-").replace("-", "_")) for opt, (field, _) in _RUN_OPTIONS.items()}
     overrides = {k: v for k, v in overrides.items() if v is not None}
     overrides.update(plots=not args.no_plots, fit_analysis=not args.no_fit_analysis, report=not args.no_report,
                      bundle=not args.no_bundle)
-    config = api.load_config(args.config, **overrides)
-    result = api.run(config)
+    if args.study is not None:
+        result = api.run_study(args.study, args.condition, config=args.config, **overrides)
+    else:
+        result = api.run(api.load_config(args.config, **overrides))
     print(f"best objective {result.best_objective:.10g} (start {result.selected_start}); results in "
           f"{result.results_dir}")
     if result.bundle is not None:
@@ -179,12 +202,16 @@ def _convert_input2(args) -> int:
 
 def _validate(args) -> int:
     from kinopt import api
+    _check_study_options(args)
     overrides = {}
     for opt in _INPUT_OPTIONS:
         value = getattr(args, opt.lstrip("-").replace("-", "_"))
         if value is not None:
             overrides[_RUN_OPTIONS[opt][0]] = value
-    report = api.validate_config(api.load_config(args.config, **overrides))
+    if args.study is not None:
+        report = api.validate_study(args.study, args.condition, config=args.config)
+    else:
+        report = api.validate_config(api.load_config(args.config, **overrides))
     for row in report.checks.itertuples():
         print(f"[{row.status:7s}] {row.check}" + (f" ({row.count})" if row.count else "")
               + (f": {row.detail}" if row.detail else ""))

@@ -223,7 +223,7 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     t = {name: add_ids(table, genes) for name, table in t.items()}
     t.update(analysis_tables(RunData(alpha, beta, series, observed, estimated, tp, transform, (lower, upper),
                                      run_config, workbook)))
-    if not run_config["network_provenance"]["licences"]["no_redistribution"]:
+    if not (run_config["network_provenance"]["licences"]["no_redistribution"] or _by_reference(run_config)):
         t["excluded_edges"] = pd.read_csv(_find(results_dir, "network_edges_not_fitted.csv"))
 
     context = {"run_config": run_config, "workbook": workbook, "results_dir": results_dir, "params": params,
@@ -259,6 +259,11 @@ def _typed_table(name: str, df: pd.DataFrame, spec: dict) -> pa.Table:
         arrays.append(arr)
         fields.append(pa.field(str(extra), arr.type))
     return pa.Table.from_arrays(arrays, schema=pa.schema(fields))
+
+
+def _by_reference(run_config) -> bool:
+    """True if the run's study folder asks for its network not to be copied (``[study] network_storage``)."""
+    return ((run_config.get("study") or {}).get("network") or {}).get("storage") == "reference"
 
 
 def _licences(network: dict, prior: dict | None) -> dict:
@@ -321,7 +326,7 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
     for src in ctx["multistart_files"]:
         shutil.copy2(src, prov / "General" / src.name)
     network, prior = rc["network_provenance"], rc.get("alpha_prior")
-    closed = network["licences"]["no_redistribution"]
+    closed, by_reference = network["licences"]["no_redistribution"], _by_reference(rc)
     inputs = []
     for item in rc["inputs"]:
         src, name = Path(item["path"]), item["name"]
@@ -330,6 +335,8 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
                  "description": f"{src.name} as used by the run", "copied": False}
         if name in ("network_nodes", "network_edges") and closed:
             reason = "is not copied: the network's licences do not allow redistribution"
+        elif name in ("network_nodes", "network_edges") and by_reference:
+            reason = "is not copied: the study stores its network by reference"
         elif name == "alpha_prior_edges":
             reason = "is not copied: ptmlink's data stay with their own bundle"
         elif not src.exists() or _sha256(src) != item["sha256"]:
@@ -352,6 +359,8 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
         warnings.append({"code": "no_redistribution", "message": "the network's licences do not allow redistribution (or are "
                          "unknown), and edge_weights lists the fitted edges: do not share this bundle"})
         missing.append({"item": "table excluded_edges", "reason": "the network may not be redistributed"})
+    elif by_reference:
+        missing.append({"item": "table excluded_edges", "reason": "the study stores its network by reference"})
     if prior is not None and prior["licences"].get("no_redistribution"):
         warnings.append({"code": "no_redistribution", "message": "the prior on alpha is derived from data that may not be "
                          "redistributed, and edge_weights lists its means: do not share this bundle"})

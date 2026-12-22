@@ -8,8 +8,9 @@ from kinopt.inputs.ids import InputError, read_ids, site_id
 from kinopt.inputs.network import NETWORK_FORMAT, Network, read_network
 from kinopt.inputs.prepare import PreparedInputs, prepare_inputs, read_series
 from kinopt.inputs.prior import AlphaPrior, read_alpha_prior
+from kinopt.inputs.study import Study, read_study, write_study_inputs
 from kinopt.inputs.values import VALUE_TYPES, to_linear_fc, value_type_name
 
 __all__ = ["InputError", "read_ids", "site_id", "NETWORK_FORMAT", "Network", "read_network", "PreparedInputs",
-           "prepare_inputs", "read_series", "AlphaPrior", "read_alpha_prior", "VALUE_TYPES", "to_linear_fc",
+           "prepare_inputs", "read_series", "AlphaPrior", "read_alpha_prior", "Study", "read_study", "write_study_inputs", "VALUE_TYPES", "to_linear_fc",
            "value_type_name"]

@@ -10,10 +10,10 @@ command line, the library and the GUI give identical results.
 | Command | What it does | Library |
 |---|---|---|
 | `kinopt example FOLDER [--n-starts N]` | Writes the synthetic example project: `config.toml`, `data/input1.csv`, `data/ids.csv`, `data/network/` (invented, from a fixed seed) | `kinopt.examples.write_example` |
-| `kinopt validate [--config PATH] [input options]` | Checks the [inputs](inputs.md) (times, values, ids, network, licences, coverage) and lists what is not fitted: unresolved entities, phosphatase edges, sites and kinases without series; exit status 1 on an error | `kinopt.api.validate_config` |
+| `kinopt validate [STUDY] [--condition NAME] [--config PATH] [input options]` | Checks the [inputs](inputs.md) (times, values, ids, network, licences, coverage) and lists what is not fitted: unresolved entities, phosphatase edges, sites and kinases without series; exit status 1 on an error | `kinopt.api.validate_study`, `kinopt.api.validate_config` |
 | `kinopt entities [--input1 F] [--input2 F] -o entities.csv` | Lists the names of old input files for `ptmweave map --key entity` | `kinopt.inputs.legacy.write_entities` |
 | `kinopt convert-input2 input2.csv --ids ids.csv --evidence-class C -o network` | Legacy converter: writes a ptmweave network folder from input2 | `kinopt.inputs.legacy.convert_input2` |
-| `kinopt run [--config PATH] [overrides]` | Fits the model and writes the results folder and its run bundle | `kinopt.api.load_config`, `kinopt.api.run` |
+| `kinopt run [STUDY] [--condition NAME] [--config PATH] [overrides]` | Fits the model to a [study folder](inputs.md#study-folder) or to the files of config.toml, and writes the results folder and its run bundle | `kinopt.api.run_study`, `kinopt.api.load_config`, `kinopt.api.run` |
 | `kinopt bundle RESULTS_DIR [--out DIR] [--zip] [--max-input-mb MB]` | Writes a run bundle from a results folder | `kinopt.bundle.make_bundle` |
 | `kinopt bundle --check BUNDLE` | Validates a bundle (folder or zip) against the contract and its hashes; exit status 1 if invalid | `kinopt.bundle.check_bundle` |
 | `kinopt readout RESULTS_DIR [--out DIR]` | Writes every network readout table (kinase activity, contributions, knockouts, dominance, load, ...) as CSV | `kinopt.analysis.network_readout` |
@@ -23,7 +23,11 @@ command line, the library and the GUI give identical results.
 
 ## `kinopt run`
 
-Reads `config.toml` (the file given with `--config`; else the one above the working directory, or in a clone the
+`kinopt run STUDY` fits a PhosKinTime [study folder](inputs.md#study-folder). The study decides the inputs, so the input
+options are refused; `--condition` chooses one of several conditions, `--config` names a KinOpt config with fit settings,
+and the results go to `STUDY/results_kinopt` unless `--results-dir` is given.
+
+Without a study, it reads `config.toml` (the file given with `--config`; else the one above the working directory, or in a clone the
 repository's) and applies the options given on the command line:
 
 | Option | Overrides | Values |

@@ -88,7 +88,8 @@ biology). All three are run by the test suite exactly as shown here.
 --8<-- "examples/cli_example.sh"
 ```
 
-`kinopt run` and `kinopt-local` read `config.toml` (the one given with `--config`, else the one above the working
+`kinopt run STUDY` fits a PhosKinTime [study folder](Documentation/inputs.md#study-folder). Without one, `kinopt run` and
+`kinopt-local` read `config.toml` (the one given with `--config`, else the one above the working
 directory, or in a clone the repository's) and accept overrides on the command line. See the
 [Command line](Documentation/cli.md) page for every subcommand and option.
 
