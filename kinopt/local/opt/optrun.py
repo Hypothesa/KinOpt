@@ -25,6 +25,9 @@ OPT_SUCCESS_TOL = 1e-4
 MAXITER = 200000
 # Weight of the quadratic constraint penalty in the JAXopt methods.
 PENALTY_WEIGHT = 1e4
+# With a stiff objective the penalty is raised by PENALTY_STEP, up to PENALTY_MAX, until the constraints hold.
+PENALTY_STEP = 10.0
+PENALTY_MAX = 1e8
 SLSQP_MAXITER = 20000  # as in the SciPy SLSQP backend of phoskintime@6eb04fa
 #: SLSQP's stopping tolerance on the change of the objective. With SciPy's default (1e-6) and finite-difference
 #: gradients SLSQP stopped while the KKT stationarity residual was still about 2e-4; with the exact gradient and this
@@ -74,7 +77,7 @@ def _slsqp_constraints(constraints):
     return [{"type": "eq", "fun": eq_vector}] + others
 
 
-def _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints):
+def _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints, legacy_scale=None):
     """Minimize with SciPy SLSQP, treating the equality constraints and bounds as hard constraints.
 
     The objective is the same JAX function, jitted, and SLSQP gets its exact gradient (``jax.grad``, jitted); the
@@ -85,6 +88,7 @@ def _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints):
         params_initial (ndarray): Starting parameter vector.
         bounds (list of tuple): One ``(low, high)`` pair per parameter.
         constraints (list): SciPy-style constraint dicts (``{'type': 'eq', 'fun': f}``).
+        legacy_scale (float | None): As for `run_optimization`.
 
     Returns:
         tuple: ``(res, x)``. ``res`` is the SciPy ``OptimizeResult`` with ``fun`` re-evaluated at ``x``
@@ -118,18 +122,39 @@ def _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints):
     # KKT verdict of this start, with SLSQP's own multipliers (kinopt.optimality.kkt_diagnostics).
     res.kkt_stationarity, res.kkt_passed = np.nan, False
     try:
-        from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics
+        from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics, kkt_verdict
         eqs = [c for c in constraints if c.get("type", "eq") == "eq"]
         A, b = constraint_matrix(eqs, len(x))
-        report = kkt_diagnostics(jac(x), x, A, b, lb, ub, solver_multipliers=getattr(res, "multipliers", None))
+        multipliers = getattr(res, "multipliers", None)
+        if legacy_scale is not None:  # the verdict that decided in KinOpt 0.11.0, only to select the same start
+            res.legacy_accepted = bool(res.success and res.maxcv <= ACCEPT_RESIDUAL
+                                       and kkt_diagnostics(jac(x), x, A, b, lb, ub, solver_multipliers=multipliers).passed)
+        report = kkt_verdict(jac(x), x, A, b, lb, ub, multipliers, scale=legacy_scale or 1.0)
         res.kkt_stationarity = float(report.conditions.set_index("condition").loc["stationarity", "residual"])
         res.kkt_passed = bool(report.passed)
+        if legacy_scale is not None and not res.kkt_passed:
+            res.legacy_success, res.success = res.success, False
+            res.message = (f"{res.message}; stopped early: not a stationary point of the loss (KKT stationarity "
+                           f"{res.kkt_stationarity:.2g}, loss_version 1, see KNOWN_ISSUES.md KO1)")
     except (AttributeError, TypeError, ValueError):  # constraints that are not KinOpt's sum-to-one groups
         pass
     return res, x
 
 
-def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
+def _curvature(fun, x, iterations=30):
+    """Estimate the largest curvature of ``fun`` at ``x`` (norm of the Hessian, by power iteration)."""
+    hvp = jax.jit(lambda v: jax.jvp(jax.grad(fun), (x,), (v,))[1])
+    v = jnp.asarray(np.random.default_rng(0).standard_normal(x.shape[0]), dtype=jnp.float64)
+    for _ in range(iterations):
+        norm = jnp.linalg.norm(v)
+        if not (jnp.isfinite(norm) and norm > 0):
+            return 1.0
+        v = hvp(v / norm)
+    size = float(jnp.linalg.norm(v))
+    return size if np.isfinite(size) and size > 0 else 1.0
+
+
+def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints, stiff=False, legacy_scale=None):
     """Run one local optimization with the given method.
 
     Methods (case-insensitive):
@@ -147,6 +172,11 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
     sum-to-one constraints hold only approximately. Only dict constraints are penalized; other entries
     (such as a ``LinearConstraint``) are skipped.
 
+    With ``stiff`` (the ``weighted`` loss, where a time at which all sites are nearly equal has a weight up to 1e8) the
+    JAXopt methods get two aids that do not change the objective: the penalty is raised (up to ``PENALTY_MAX``) until
+    the constraints hold, and the projected-gradient methods divide their problem, and the tolerance with it, by its
+    curvature; without that their first step goes to a corner of the box.
+
     For the JAXopt methods the returned result mimics a SciPy ``OptimizeResult``: ``x``, ``fun`` (the
     unpenalized objective), ``success`` (final solver error <= ``OPT_SUCCESS_TOL`` and penalty
     <= ``CONSTRAINT_TOL``), ``status``, ``message``, ``nit``, ``nfev`` (set to ``nit + 1``, not a count
@@ -158,6 +188,10 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
         opt_method (str): Method name (see above).
         bounds (list of tuple): One ``(low, high)`` pair per parameter.
         constraints (list): SciPy-style constraint dicts ``{'type': 'eq' | 'ineq', 'fun': f}``.
+        stiff (bool): The objective has weights of very different size (see above).
+        legacy_scale (float | None): Only for ``loss_version = 1``: the factor from that loss to version 2 (1.0 for a
+            loss other than ``weighted``). The fit and the selected start are those of KinOpt 0.11.0; whether a start
+            converged is judged on the scale of version 2.
 
     Returns:
         tuple: ``(result, optimized_params)``: the result object and the solution as a NumPy array.
@@ -175,7 +209,7 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
             "(hard constraints). Use 'scipy-slsqp'."
         )
     if method == "scipy-slsqp":
-        return _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints)
+        return _run_scipy_slsqp(obj_fun, params_initial, bounds, constraints, legacy_scale)
     # The penalty can only apply {"type", "fun"} dicts; anything else must not be dropped silently.
     for c in constraints or []:
         if not (isinstance(c, dict) and callable(c.get("fun"))):
@@ -253,67 +287,44 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
 
         return penalty
 
-    def penalized_loss(x):
-        return loss(x) + PENALTY_WEIGHT * _constraint_penalty_jax(x)
-
-    result = None
-
-    if method in {"l-bfgs-b", "lbfgs-b", "lbfgsb"}:
-        # JAXopt counterpart of SciPy L-BFGS-B.
-        solver = LBFGSB(
-            fun=penalized_loss,
-            maxiter=MAXITER,
-            tol=OPT_SUCCESS_TOL,
-        )
-        result = solver.run(x0, bounds=(lb, ub))
-        x_opt = np.asarray(result.params, dtype=float)
-
-    elif method == "slsqp":
-        # JAXopt has no SLSQP; this name runs box-constrained LBFGSB on the penalized loss
-        # (constraints approximate). Use scipy-slsqp for hard constraints.
-        solver = LBFGSB(
-            fun=penalized_loss,
-            maxiter=MAXITER,
-            tol=OPT_SUCCESS_TOL,
-        )
-        result = solver.run(x0, bounds=(lb, ub))
-        x_opt = np.asarray(result.params, dtype=float)
-
-    elif method in {"projected-gradient", "projected_gradient"}:
-        pg = ProjectedGradient(
-            fun=penalized_loss,
-            projection=projection_box,
-            maxiter=MAXITER,
-            tol=OPT_SUCCESS_TOL,
-        )
-        result = pg.run(x0, hyperparams_proj=(lb, ub))
-        x_opt = np.asarray(result.params, dtype=float)
-
-    elif method in {"non-negative", "nonnegative"}:
-        pg = ProjectedGradient(
-            fun=penalized_loss,
-            projection=projection_non_negative,
-            maxiter=MAXITER,
-            tol=OPT_SUCCESS_TOL,
-        )
-        result = pg.run(x0)
-        x_opt = np.asarray(result.params, dtype=float)
-
-    elif method in {"unconstrained", "lbfgs-unconstrained"}:
-        solver = LBFGS(
-            fun=penalized_loss,
-            maxiter=MAXITER,
-            tol=OPT_SUCCESS_TOL,
-        )
-        result = solver.run(x0)
-        x_opt = np.asarray(result.params, dtype=float)
-
-    else:
+    supported = {"l-bfgs-b", "lbfgs-b", "lbfgsb", "slsqp", "projected-gradient", "projected_gradient", "non-negative",
+                 "nonnegative", "unconstrained", "lbfgs-unconstrained"}
+    if method not in supported:
         raise ValueError(
             f"Unsupported local solver '{opt_method}'. "
             "Supported: scipy-slsqp (SciPy SLSQP, hard constraints), L-BFGS-B/lbfgsb, slsqp (LBFGSB + penalty), "
             "projected-gradient, non-negative, unconstrained."
         )
+
+    def solve(x_start, penalty_weight):
+        """Run the JAXopt solver once; returns its result and the factor its problem was divided by."""
+        def penalized_loss(x):
+            return loss(x) + penalty_weight * _constraint_penalty_jax(x)
+
+        if method in {"l-bfgs-b", "lbfgs-b", "lbfgsb", "slsqp"}:
+            # JAXopt counterpart of SciPy L-BFGS-B. JAXopt has no SLSQP; that name runs box-constrained LBFGSB on the
+            # penalized loss (constraints approximate). Use scipy-slsqp for hard constraints.
+            solver = LBFGSB(fun=penalized_loss, maxiter=MAXITER, tol=OPT_SUCCESS_TOL)
+            return solver.run(x_start, bounds=(lb, ub)), 1.0
+        if method in {"unconstrained", "lbfgs-unconstrained"}:
+            solver = LBFGS(fun=penalized_loss, maxiter=MAXITER, tol=OPT_SUCCESS_TOL)
+            return solver.run(x_start), 1.0
+        scale = _curvature(penalized_loss, x_start) if stiff else 1.0
+        fun = (lambda x: penalized_loss(x) / scale) if stiff else penalized_loss
+        if method in {"projected-gradient", "projected_gradient"}:
+            pg = ProjectedGradient(fun=fun, projection=projection_box, maxiter=MAXITER, tol=OPT_SUCCESS_TOL / scale)
+            return pg.run(x_start, hyperparams_proj=(lb, ub)), scale
+        pg = ProjectedGradient(fun=fun, projection=projection_non_negative, maxiter=MAXITER, tol=OPT_SUCCESS_TOL / scale)
+        return pg.run(x_start), scale
+
+    penalty_weight, earlier = PENALTY_WEIGHT, 0
+    result, scale = solve(x0, penalty_weight)
+    while (stiff and penalty_weight < PENALTY_MAX and bool(jnp.all(jnp.isfinite(result.params)))
+           and _constraint_penalty_numpy(result.params) > CONSTRAINT_TOL):
+        earlier += int(result.state.iter_num)
+        penalty_weight *= PENALTY_STEP
+        result, scale = solve(result.params, penalty_weight)
+    x_opt = np.asarray(result.params, dtype=float)
 
     class JaxoptResult:
         pass
@@ -329,12 +340,13 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
     error = getattr(state, "error", None) if state is not None else None
 
     try:
-        nit = int(np.asarray(iter_num)) if iter_num is not None else 0
+        nit = earlier + (int(np.asarray(iter_num)) if iter_num is not None else 0)
     except Exception:
         nit = 0
 
     try:
-        final_error = float(np.asarray(error)) if error is not None else np.nan
+        # On the scale of the penalized objective (version 1 of the weighted loss: on the scale of version 2).
+        final_error = float(np.asarray(error)) * scale * (legacy_scale or 1.0) if error is not None else np.nan
     except Exception:
         final_error = np.nan
 
@@ -351,6 +363,8 @@ def run_optimization(obj_fun, params_initial, opt_method, bounds, constraints):
     feasible = constr_violation <= CONSTRAINT_TOL
 
     out.success = bool(converged and feasible)
+    if legacy_scale is not None:  # the flag of KinOpt 0.11.0, only to select the same start
+        out.legacy_success = bool(np.isfinite(out.fun) and feasible and final_error <= OPT_SUCCESS_TOL * legacy_scale)
     out.status = 0 if out.success else 1
 
     out.message = (
@@ -387,6 +401,8 @@ class StartOutcome:
         kkt_stationarity: Relative KKT stationarity residual (NaN if not evaluated).
         kkt_passed: The KKT conditions pass (``kinopt.optimality.kkt_diagnostics``).
         accepted: ``success``, ``max_residual <= ACCEPT_RESIDUAL`` and ``kkt_passed``.
+        legacy_success, legacy_accepted: Only with ``loss_version = 1``: the flags of KinOpt 0.11.0, which select the
+            start then (None otherwise).
     """
     start_id: int
     seed: int
@@ -400,6 +416,8 @@ class StartOutcome:
     kkt_stationarity: float = float("nan")
     kkt_passed: bool = False
     accepted: bool = False
+    legacy_success: bool | None = None
+    legacy_accepted: bool | None = None
 
 
 def _get_attr(x, name, default=None):
@@ -511,7 +529,7 @@ def _sample_initial(params_initial, bounds, rng, strategy="jitter", jitter_scale
 
 
 def _run_one_start(start_id, seed, obj_fun, params_initial, opt_method, bounds, constraints,
-                   init_strategy="hybrid", jitter_scale=0.15):
+                   init_strategy="hybrid", jitter_scale=0.15, stiff=False, legacy_scale=None):
     """Sample a starting point and run one optimization from it.
 
     Args:
@@ -524,6 +542,7 @@ def _run_one_start(start_id, seed, obj_fun, params_initial, opt_method, bounds, 
         constraints (list): SciPy-style constraint dicts.
         init_strategy (str): Sampling strategy (``"jitter"``, ``"uniform"`` or ``"hybrid"``).
         jitter_scale (float): Jitter standard deviation as a fraction of each bound's span.
+        stiff (bool), legacy_scale (float | None): As for ``run_optimization``.
 
     Returns:
         StartOutcome: Result, solution, objective, success, violation and runtime of the start.
@@ -532,7 +551,7 @@ def _run_one_start(start_id, seed, obj_fun, params_initial, opt_method, bounds, 
     p0 = _sample_initial(params_initial, bounds, rng, strategy=init_strategy, jitter_scale=jitter_scale)
 
     t0 = time.time()
-    result, optimized_params = run_optimization(obj_fun, p0, opt_method, bounds, constraints)
+    result, optimized_params = run_optimization(obj_fun, p0, opt_method, bounds, constraints, stiff, legacy_scale)
     runtime_s = time.time() - t0
 
     fun = _extract_fun(result)
@@ -561,6 +580,8 @@ def _run_one_start(start_id, seed, obj_fun, params_initial, opt_method, bounds, 
         kkt_stationarity=kkt_stationarity,
         kkt_passed=kkt_passed,
         accepted=accepted,
+        legacy_success=None if legacy_scale is None else bool(_get_attr(result, "legacy_success", success)),
+        legacy_accepted=None if legacy_scale is None else bool(_get_attr(result, "legacy_accepted", False)),
     )
 
 
@@ -582,7 +603,7 @@ def select_start(outcomes, prefer_feasible=True, logger=None):
     Returns:
         StartOutcome: The selected start.
     """
-    accepted = [o for o in outcomes if o.accepted]
+    accepted = [o for o in outcomes if (o.accepted if o.legacy_accepted is None else o.legacy_accepted)]
     if accepted:
         return min(accepted, key=lambda o: (o.fun, o.start_id))
     if logger:
@@ -591,16 +612,17 @@ def select_start(outcomes, prefer_feasible=True, logger=None):
 
     def key(o: StartOutcome):
         feasible = (o.constr_violation <= CONSTRAINT_TOL)
+        success = o.success if o.legacy_success is None else o.legacy_success
         if prefer_feasible:
             # Among feasible starts the objective decides; violation only orders infeasible starts
             return (
                 0 if feasible else 1,  # feasible first
-                0 if o.success else 1,  # converged/successful first
+                0 if success else 1,  # converged/successful first
                 o.fun if feasible else o.constr_violation,
                 o.constr_violation if feasible else o.fun,
                 o.runtime_s  # then runtime
             )
-        return (o.fun, 0 if o.success else 1, o.constr_violation, o.runtime_s)
+        return (o.fun, 0 if success else 1, o.constr_violation, o.runtime_s)
 
     return min(outcomes, key=key)
 
@@ -608,7 +630,7 @@ def select_start(outcomes, prefer_feasible=True, logger=None):
 def multistart_run_optimization(obj_fun, params_initial, opt_method, bounds, constraints,
                                 n_starts=24, n_jobs=-1, base_seed=1234,
                                 init_strategy="hybrid", jitter_scale=0.15, prefer_feasible=True,
-                                logger=None, progress=None):
+                                logger=None, progress=None, stiff=False, legacy_scale=None):
     """Run several optimization starts in parallel and select the best one.
 
     Start ``i`` uses seed ``base_seed + i`` to sample its starting point from ``params_initial``
@@ -649,7 +671,7 @@ def multistart_run_optimization(obj_fun, params_initial, opt_method, bounds, con
     for outcome in Parallel(n_jobs=n_jobs, backend="loky", return_as="generator_unordered")(
         delayed(_run_one_start)(
             i, seeds[i], obj_fun, params_initial, opt_method, bounds, constraints,
-            init_strategy, jitter_scale
+            init_strategy, jitter_scale, stiff, legacy_scale
         )
         for i in range(n_starts)
     ):

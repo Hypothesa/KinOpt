@@ -1,4 +1,4 @@
-# Write the synthetic example project (config.toml, data/input1.csv, data/input2.csv)
+# Write the synthetic example project (config.toml, data/input1.csv, data/ids.csv, data/network/)
 kinopt example my-project
 cd my-project
 

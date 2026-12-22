@@ -30,7 +30,7 @@ phosphoproteomics time series, including the effect of a kinase's own phosphoryl
 site it fits how much each of its kinases contributes (α), and for every kinase how its protein and site series
 combine into its activity (β):
 
-$$\hat P_i(t) = \max\Big(0, \sum_k \alpha_{ik} \sum_j \beta_{kj} X_{kj}(t)\Big),\qquad
+$$\hat P_i(t) = \sum_k \alpha_{ik} \sum_j \beta_{kj} X_{kj}(t),\qquad
 \sum_k \alpha_{ik} = 1,\ \alpha_{ik} \in [0, 1],\qquad \sum_j \beta_{kj} = 1$$
 
 The default solver is SciPy SLSQP with these constraints and the bounds as hard constraints, run from 64 seeded
@@ -56,8 +56,14 @@ pixi install
 pixi run kinopt-local          # PYTHONPATH=. python -m kinopt.local
 ```
 
-Put `input1.csv` (time series: `GeneID`, `Psite`, `x1` … `x14`) and `input2.csv` (sites and their kinases:
-`GeneID`, `Psite`, `Kinase`) in `data/`, or set `[paths]` in `config.toml`. Results go to `paths.results_dir`: the
+With a [PhosKinTime](https://github.com/bibymaths/phoskintime) study folder, that folder is the only input: `kinopt run my_study`.
+
+Without one, a run reads three inputs from `data/` (or the folder set in `[paths]` of `config.toml`): `input1.csv` (time series, one
+column per time, named by the time), `ids.csv` (canonical ids of its rows, from `ptmweave map --key`) and `network/` (a
+[ptmweave](https://github.com/bibymaths/ptmweave) network, whose `enzyme->site` edges are fitted). Declare `time_unit` and
+`value_type` in `config.toml`; nothing about the data is assumed. The
+[Inputs page](https://bibymaths.github.io/KinOpt/Documentation/inputs.html) has the formats and how to convert files of
+KinOpt 0.11. Results go to `paths.results_dir`: the
 workbook `kinopt_results.xlsx` (α, β, summary, observed, estimated and residual series), the multistart
 records, per-protein plots and `report.html`. Use a new results folder for each run.
 
@@ -68,7 +74,7 @@ Settings are in `config.toml` (see the [configuration reference](https://bibymat
 | `method` | `scipy-slsqp` (hard constraints). The JAXopt methods (`projected-gradient`, `lbfgsb`, …) are approximate options with penalty-enforced constraints |
 | `n_starts`, `jitter_scale` | 64, 0.10 |
 | `start_seed` | 20260115 |
-| `loss_type` | `weighted` |
+| `loss_type` | `weighted` (check runs of 0.10.0 and 0.11.0 with it: [known issue KO1](https://github.com/bibymaths/KinOpt/blob/main/KNOWN_ISSUES.md)) |
 | β bounds | −4, 4 |
 
 A default run takes about 20 minutes on a machine with enough cores (one start takes several minutes).
@@ -79,7 +85,7 @@ A default run takes about 20 minutes on a machine with enough cores (one start t
 pixi run -e dev test            # tests (synthetic inputs, no data needed)
 pixi run -e dev check-import
 pixi run -e docs docs-build     # documentation (Zensical)
-pixi run check-release v0.10.0  # versions, changelog and release notes agree
+pixi run check-release v0.12.0  # versions, changelog and release notes agree
 ```
 
 Releases: see [release-notes/README.md](https://github.com/bibymaths/KinOpt/blob/main/release-notes/README.md).

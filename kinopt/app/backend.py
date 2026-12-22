@@ -2,7 +2,7 @@
 
 Everything the GUI does goes through `Session` and calls the library functions the command line uses
 (``kinopt.api.validate_inputs``, ``kinopt.api.run``, the run bundle). Files are only read from and written to the
-working folder: uploads go to ``<workdir>/inputs/<role>.csv`` and runs to ``<workdir>/runs/<run id>/``; paths from
+working folder: uploads go to ``<workdir>/inputs/`` (the network's files to ``inputs/network/``) and runs to ``<workdir>/runs/<run id>/``; paths from
 the browser are resolved against the working folder and refused if they leave it.
 
 A run executes in its own process (its own process group on POSIX), so it can be cancelled with its workers.
@@ -24,21 +24,31 @@ from datetime import datetime
 from pathlib import Path
 
 #: Roles of the uploaded files and their file name in ``<workdir>/inputs``.
-UPLOAD_ROLES = {"input1": "input1.csv", "input2": "input2.csv"}
-#: File types accepted for upload.
+UPLOAD_ROLES = {"input1": "input1.csv", "ids": "ids.csv"}
+#: Valid stand-ins for reading a config.toml that does not declare these; never used for a run.
+DECLARED = {"time_unit": "min", "value_type": "linear_fc"}
+#: Files of a network folder (role ``network``), stored under their own names in ``<workdir>/inputs/network``. A new
+#: file replaces its counterpart in the other format, so that a reader never sees two versions of a table.
+NETWORK_FILES = {"manifest.json": None, "nodes.parquet": "nodes.csv", "edges.parquet": "edges.csv",
+                 "nodes.csv": "nodes.parquet", "edges.csv": "edges.parquet"}
+#: File types accepted for input1 and ids.
 ALLOWED_SUFFIXES = {".csv"}
 #: Default upload limit per file (bytes).
 DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 #: Settings shown first in the configuration step; the others are folded away as advanced options.
-BASIC_SETTINGS = ["method", "n_starts", "prediction_transform", "loss_type", "lower_bound", "upper_bound"]
+BASIC_SETTINGS = ["time_unit", "value_type", "baseline", "method", "n_starts", "prediction_transform", "loss_type", "lower_bound", "upper_bound"]
 #: Settings the browser may not set: they name files or folders (the session chooses them inside the working folder).
-LOCKED_SETTINGS = {"input1", "input2", "results_dir", "out_file", "copy_to_ode_data_dir", "bundle"}
+LOCKED_SETTINGS = {"input1", "network", "ids", "results_dir", "out_file", "copy_to_ode_data_dir", "bundle", "alpha_prior",
+                   "alpha_prior_strength"}
 #: Choices of the settings with a fixed set of values.
 CHOICES = {
+    "time_unit": ["min", "h", "s"],
+    "value_type": ["linear_fc", "log2_fc", "intensity", "log2_intensity"],
     "method": None,  # filled from kinopt.local.opt.methods.METHODS
     "prediction_transform": ["clip", "none", "softplus"],
     "loss_type": ["base", "weighted", "softl1", "cauchy", "arctan"],
+    "kinase_data_fallback": ["drop", "error", "drop_sites"],
     "scaling_method": ["none", "min_max", "log", "temporal", "segmented", "slope", "cumulative"],
     "init_strategy": ["hybrid", "jitter", "uniform"],
 }
@@ -108,7 +118,7 @@ class Session:
         max_upload_bytes (int): Largest accepted upload.
         token (str | None): Session token; a random one by default.
         config (str | Path | None): config.toml whose settings pre-fill the configuration step (its paths are not
-            used). Without one, the time points must be entered (KinOpt has no default time grid).
+            used). Without one, the time unit and the value type must be chosen (KinOpt assumes neither).
     """
 
     def __init__(self, workdir, max_upload_bytes=DEFAULT_MAX_UPLOAD_BYTES, token=None, config=None):
@@ -123,7 +133,11 @@ class Session:
         self._config_values = {}
         if self.config is not None:
             from kinopt import api
-            values = api.load_config(self.config).to_dict()
+            try:
+                values = api.load_config(self.config).to_dict()
+            except api.UndeclaredInputError as exc:  # the user declares them on the first step
+                values = api.load_config(self.config, **{k: DECLARED[k] for k in exc.names}).to_dict()
+                values.update(dict.fromkeys(exc.names))
             self._config_values = {k: v for k, v in values.items() if k not in LOCKED_SETTINGS}
 
     # ------------------------------------------------------------------------------------------ paths
@@ -153,48 +167,63 @@ class Session:
         Raises:
             UploadError: Unknown role (400), file type not allowed (415) or too large (413).
         """
-        if role not in UPLOAD_ROLES:
-            raise UploadError(f"unknown upload {role!r}; expected one of {', '.join(UPLOAD_ROLES)}", 400)
-        if Path(str(filename)).suffix.lower() not in ALLOWED_SUFFIXES:
+        if role == "network":
+            if str(filename) not in NETWORK_FILES:
+                raise UploadError(f"{filename!r} is not a file of a ptmweave network ({', '.join(NETWORK_FILES)})", 415)
+        elif role not in UPLOAD_ROLES:
+            raise UploadError(f"unknown upload {role!r}; expected one of {', '.join(UPLOAD_ROLES)}, network", 400)
+        elif Path(str(filename)).suffix.lower() not in ALLOWED_SUFFIXES:
             raise UploadError(f"{filename!r}: only {', '.join(sorted(ALLOWED_SUFFIXES))} files are accepted", 415)
         if length < 0 or length > self.max_upload_bytes:
             raise UploadError(f"upload of {length} bytes exceeds the limit of {self.max_upload_bytes} bytes", 413)
-        return self.resolve(f"inputs/{UPLOAD_ROLES[role]}")
+        return self.resolve(f"inputs/network/{filename}" if role == "network" else f"inputs/{UPLOAD_ROLES[role]}")
 
     def save_upload(self, role: str, filename: str, data: bytes) -> str:
-        """Store an uploaded file as ``inputs/<role>.csv`` and return its path relative to the working folder."""
+        """Store an uploaded file under ``inputs/`` and return its path relative to the working folder."""
         target = self.check_upload(role, filename, len(data))
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".part")
         tmp.write_bytes(data)
         tmp.replace(target)
+        if role == "network" and NETWORK_FILES[filename]:
+            target.with_name(NETWORK_FILES[filename]).unlink(missing_ok=True)
         return self._rel(target)
 
     def files(self) -> list:
-        """The CSV files in the working folder's ``inputs/`` (relative paths)."""
+        """The input files in the working folder's ``inputs/`` and ``inputs/network/`` (relative paths)."""
         folder = self.workdir / "inputs"
-        return sorted(self._rel(p) for p in folder.glob("*.csv")) if folder.exists() else []
+        found = [*folder.glob("*.csv"), *(folder / "network" / n for n in NETWORK_FILES)]
+        return sorted(self._rel(p) for p in found if p.is_file())
 
     # ------------------------------------------------------------------------------------- validation
 
-    def validate(self, input1: str, input2: str, estimate_missing_kinases=True) -> dict:
-        """Run ``kinopt.api.validate_inputs`` on two files of the working folder."""
+    def validate(self, settings: dict | None = None) -> dict:
+        """Run ``kinopt.api.validate_config`` on the uploaded inputs with the browser's settings.
+
+        Raises:
+            PathError: An input has not been uploaded.
+            ValueError: A setting is locked, unknown or invalid, or the unit or value type is not declared.
+        """
         from kinopt import api
-        p1, p2 = self.resolve(input1), self.resolve(input2)
-        for p in (p1, p2):
-            if not p.is_file():
-                raise PathError(f"{self._rel(p)} does not exist")
-        report = api.validate_inputs(p1, p2, estimate_missing_kinases=estimate_missing_kinases)
+        cfg = self.run_config(settings)
+        self._require_inputs(cfg)
+        report = api.validate_config(cfg)
         return {"ok": report.ok, "checks": _records(report.checks), "coverage": report.coverage,
                 "skipped": _records(report.skipped)}
+
+    def _require_inputs(self, cfg) -> None:
+        for p in (cfg.input1, cfg.ids, cfg.network / "manifest.json"):
+            if not p.is_file():
+                raise PathError(f"{self._rel(p)} does not exist")
 
     # -------------------------------------------------------------------------------------- settings
 
     def defaults(self) -> dict:
         """Default settings, grouped into basic and advanced: those of the session's config.toml, else those of
-        ``kinopt.api.RunConfig`` (``time_points`` None: it has no default)."""
+        ``kinopt.api.RunConfig`` (None where a setting has no default: ``time_unit``, ``value_type``)."""
         from kinopt.api import RunConfig
-        fields = [f for f in dataclasses.fields(RunConfig) if f.name not in LOCKED_SETTINGS]
+        fields = [f for f in dataclasses.fields(RunConfig)  # without the deprecated name of kinase_data_fallback
+                  if f.name not in LOCKED_SETTINGS and f.name != "estimate_missing_kinases"]
         values = {}
         for f in fields:
             if f.name in self._config_values:
@@ -209,7 +238,7 @@ class Session:
                 "advanced": [f.name for f in fields if f.name not in BASIC_SETTINGS], "choices": choices,
                 "method_help": METHODS}
 
-    def run_config(self, settings: dict, input1="inputs/input1.csv", input2="inputs/input2.csv", run_id=None):
+    def run_config(self, settings: dict, run_id=None):
         """Build the RunConfig of a run from the browser's settings (paths are chosen here, in the working folder).
 
         Raises:
@@ -226,21 +255,19 @@ class Session:
             raise ValueError(f"unknown settings: {', '.join(sorted(unknown))}")
         run_id = run_id or "check"
         values = {**self._config_values, **settings}
-        if values.get("time_points") in (None, []):
-            raise ValueError("time_points are required: the time of input1's columns x1, x2, ... in minutes (start "
-                             "kinopt-app with --config config.toml, or enter them under Advanced options)")
-        return RunConfig(input1=self.resolve(input1), input2=self.resolve(input2),
-                         results_dir=self.resolve(f"runs/{run_id}"), **values)
+        absent = [k for k in ("time_unit", "value_type") if not values.get(k)]
+        if absent:
+            raise ValueError(f"choose {' and '.join(absent)}: KinOpt does not assume what input1's times and values are")
+        return RunConfig(input1=self.resolve("inputs/input1.csv"), ids=self.resolve("inputs/ids.csv"),
+                         network=self.resolve("inputs/network"), results_dir=self.resolve(f"runs/{run_id}"), **values)
 
     # ------------------------------------------------------------------------------------------- runs
 
-    def start_run(self, settings: dict, input1="inputs/input1.csv", input2="inputs/input2.csv") -> str:
+    def start_run(self, settings: dict) -> str:
         """Start a run in a child process and return its id (the folder name under ``runs/``)."""
         run_id = datetime.now().strftime("run-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
-        cfg = self.run_config(settings, input1, input2, run_id=run_id)
-        for p in (cfg.input1, cfg.input2):
-            if not p.is_file():
-                raise PathError(f"{self._rel(p)} does not exist")
+        cfg = self.run_config(settings, run_id=run_id)
+        self._require_inputs(cfg)
         cfg.results_dir.mkdir(parents=True, exist_ok=False)
         events = self._ctx.Queue()
         proc = self._ctx.Process(target=_run_worker, args=(dataclasses.asdict(cfg), events), daemon=False)

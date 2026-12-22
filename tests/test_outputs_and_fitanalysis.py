@@ -30,7 +30,7 @@ def test_fitanalysis_entry_point_runs_on_a_results_folder(tmp_path, monkeypatch)
     # A results workbook written by the exporter for the synthetic K1 input.
     from kinopt.local.exporter import sheetutils
     from kinopt.local.utils.params import compute_metrics, extract_parameters
-    from test_k1_kinase_ordering import INPUT2_ROWS, _build, _full_df, _interact_df
+    from test_k1_kinase_ordering import INPUT2_ROWS, TIMES, _build, _full_df, _interact_df
 
     project = tmp_path / "project"
     results = project / "results"
@@ -49,7 +49,7 @@ def test_fitanalysis_entry_point_runs_on_a_results_folder(tmp_path, monkeypatch)
     sheetutils.output_results(m.P_initial, m.P_array, P_est, residuals, alpha, beta,
                               SimpleNamespace(success=True, message="synthetic", nit=0, nfev=0, fun=0.0),
                               *metrics[2:],
-                              out_file=results / "kinopt_results.xlsx")
+                              out_file=results / "kinopt_results.xlsx", time_points=TIMES)
 
     for pkg in ("kinopt", "config"):
         shutil.copytree(ROOT / pkg, project / pkg, ignore=shutil.ignore_patterns("__pycache__"))

@@ -38,7 +38,7 @@ The drilldown side tables: "β-site rows for selected kinase" = `kinase_site_det
 | "Alpha network (Kinase → Target)" (`build_alpha_network` + `render_gravis`) | `network_edges(alpha, ko, fragility, edge_mode=..., min_alpha=..., kinases=..., proteins=..., exclude_kinase=...)`, `network_nodes(edges)` | edge kinase → `target`; width `1 + 6 * weight / max(weight)`; edge colour by `sign` (green +, red −, grey 0/NaN); kinase nodes black if `is_dominant`; node size `12 + 2 * log1p(degree)` |
 | "Activating edges" | `network_edges(...)` rows with `sign > 0` | as above |
 | "Suppressing edges" | `network_edges(...)` rows with `sign < 0` | as above |
-| "EGFR control logic DAG (Gene → site → kinase)" (`build_egfr_control_dag`) | `control_dag(knockouts(...), protein="EGFR", topk_per_site=17)` | edges `source` → `target`; width ~ `weight`; solid if `sign > 0` (activating), dashed if `sign < 0` (inhibitory) |
+| "EGFR control logic DAG (Gene → site → kinase)" (`build_egfr_control_dag`) | `control_dag(knockouts(...), protein="<accession>", topk_per_site=17)` | edges `source` → `target`; width ~ `weight`; solid if `sign > 0` (activating), dashed if `sign < 0` (inhibitory) |
 
 ## App: tables and downloads
 

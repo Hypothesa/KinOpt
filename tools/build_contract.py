@@ -2,8 +2,8 @@
 """Write the run-bundle contract (maintainer tool, not shipped in the package as code).
 
 Writes ``manifest.schema.json`` and ``tables.json`` in phoskintime-vis's contract format to both
-``kinopt/bundle/contract/1.0/`` (packaged; read by the bundle writer and ``kinopt bundle --check``) and
-``contracts/kinopt/1.0/`` (published). A test checks that the two copies are identical. Also regenerates the
+``kinopt/bundle/contract/1.1/`` (packaged; read by the bundle writer and ``kinopt bundle --check``) and
+``contracts/kinopt/1.1/`` (published). A test checks that the two copies are identical. Also regenerates the
 table reference in ``docs/Documentation/bundle.md``.
 
 Usage:
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "1.0"
+VERSION = "1.1"  # 1.0 is frozen: its files are not regenerated
 S, I, F, B = "string", "int64", "float64", "bool"
 
 
@@ -26,21 +26,24 @@ def c(name, dtype, nullable=False, unit=None, description=""):
     return col
 
 
-SITE = [c("protein", S, description="protein of the phosphosite (input2 GeneID)"),
-        c("psite", S, True, description="phosphosite (input2 Psite)")]
+SITE = [c("protein", S, description="protein of the phosphosite (UniProt accession)"),
+        c("psite", S, True, description="phosphosite (S_15; null for a protein)")]
+
+CONDITIONAL = c("conditional", B, description="true: the site lost a kinase without data, so its α are conditional on the "
+                                              "drop (manifest kinase_data.conditional_weights)")
 
 TABLES = {
     # ----------------------------------------------------------------------------------------- core
     "edge_weights": {"core": True, "description": "Fitted kinase weights α: one row per (site, kinase) edge. "
                      "α ∈ [0, 1] and Σ_k α = 1 per site.",
-                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge")]},
+                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge"), CONDITIONAL]},
     "regulator_weights": {"core": True, "description": "Fitted kinase-component weights β: one row per input1 row "
                           "of each kinase (component null = the protein row). Σ β = 1 per kinase.",
                           "columns": [c("kinase", S), c("component", S, True,
                                                          description="phosphosite of the kinase; null = protein row"),
                                       c("beta", F), c("lower", F, description="lower bound of β"),
                                       c("upper", F, description="upper bound of β")]},
-    "observed": {"core": True, "description": "Observed site series (the input1 rows of the input2 sites, as "
+    "observed": {"core": True, "description": "Observed site series (the fitted sites' series as linear fold changes, as "
                  "fitted), tidy.",
                  "columns": [c("entity", S, description="protein"), c("site", S, True, description="phosphosite"),
                              c("time", F, unit="min"), c("value", F, True)]},
@@ -49,11 +52,11 @@ TABLES = {
                   "columns": [c("entity", S, description="protein"), c("site", S, True, description="phosphosite"),
                               c("time", F, unit="min"), c("value", F, True)]},
     "multistart": {"core": True, "description": "One row per start of the multistart.",
-                   "columns": [c("start", I), c("seed", I), c("objective", F, True),
+                   "columns": [c("start", I), c("seed", I), c("objective", F, True, description="only comparable with the same loss (manifest loss)"),
                                c("success", B, description="the solver converged"),
                                c("residual", F, True, description="largest |Σα−1|, |Σβ−1| or bound violation"),
-                               c("kkt_stationarity", F, True, description="relative KKT stationarity residual "
-                                                                           "(SLSQP's multipliers)"),
+                               c("kkt_stationarity", F, True, description="relative KKT stationarity residual (SLSQP's "
+                                 "multipliers, or estimated ones if only those pass), on the scale of loss version 2"),
                                c("kkt_passed", B, description="the KKT conditions pass (default tolerances)"),
                                c("accepted", B, description="success, residual <= 1e-10 and kkt_passed"),
                                c("selected", B, description="the start written to the workbook")]},
@@ -66,7 +69,8 @@ TABLES = {
                                           c("protein", S, True), c("psite", S, True), c("kinase", S),
                                           c("component", S, True, description="β component; null for α and for "
                                                                               "a kinase's protein row"),
-                                          c("value", F)]},
+                                          c("value", F),
+                                          c("conditional", B, True, description="as in edge_weights; null for β")]},
     "convergence": {"core": False, "description": "Convergence of each start (from the multistart summary).",
                     "columns": [c("start", I), c("rank", I), c("objective", F, True), c("delta_from_best", F, True),
                                 c("success", B), c("constr_violation", F, True), c("runtime_s", F, True, "s"),
@@ -157,8 +161,8 @@ TABLES = {
     "network_nodes": {"core": False, "description": "Network nodes (kinases and sites) with degree.",
                       "columns": [c("node", S), c("kind", S), c("protein", S, True), c("psite", S, True),
                                   c("is_dominant", B, True), c("degree", I)]},
-    "control_dag": {"core": False, "description": "Protein → site → kinase control graph from the knockouts (the "
-                    "former EGFR DAG); empty if the protein has no knockout effects.",
+    "control_dag": {"core": False, "description": "Sites and kinases of one protein (setting control_protein), from the "
+                    "knockouts; empty if no protein was chosen or it has no knockout effects.",
                     "columns": [c("source", S), c("target", S), c("source_kind", S), c("target_kind", S),
                                 c("psite", S, True), c("kinase", S, True), c("weight", F, True), c("sign", F, True),
                                 c("delta_auc_abs", F, True)]},
@@ -172,16 +176,122 @@ RESIM = {"kinase_series": {"description": "The input1 series of every kinase (sc
                            "columns": [c("kinase", S), c("component", S, True, description="null = protein row"),
                                        c("time", F, unit="min"), c("value", F, True)]}}
 
+TABLES["excluded_edges"] = {
+    "description": "The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), "
+                   "sign_unknown, not_phospho, site_not_measured, kinase_without_data or site_with_unmeasured_kinase. Absent when the network "
+                   "may not be redistributed.",
+    "columns": [c("source_id", S), c("target_id", S), c("sign", I), c("source_db", S), c("reason", S)]}
+
+
+TABLES["dropped_kinase_edges"] = {
+    "description": "The kinase-site pairs that kinase_data_fallback removed, for every kinase without data (also in the "
+                   "manifest's kinase_data). Empty when every kinase has data.",
+    "columns": [c("kinase", S), *SITE,
+                c("kinase_has_data", B, description="false: a kinase without data; true: lost with its site (drop_sites)"),
+                c("site_fitted", B, description="the site is fitted with its remaining kinases"),
+                c("remaining_kinases", S, True, description="the site's remaining kinases, joined by ;")]}
+
+
+def with_ids(columns):
+    """Append the canonical-id and display columns of ``kinopt.analysis.readout.add_ids`` (1.1)."""
+    names = {x["name"] for x in columns}
+    if "node" in names:
+        return columns + [c("node_id", S, description="canonical id of the node")]
+    extra = []
+    if {"protein", "psite"} <= names or {"entity", "site"} <= names:
+        extra += [c("site_id", S, True, description="canonical site id (P04637-S-15-phospho); null for a protein"),
+                  c("gene", S, True, description="gene symbol of the protein, for display only")]
+    if "kinase" in names:
+        nullable = next(x["nullable"] for x in columns if x["name"] == "kinase")
+        extra += [c("kinase_id", S, nullable, description="canonical id of the kinase (its accession)"),
+                  c("kinase_gene", S, True, description="gene symbol of the kinase, for display only")]
+        if "source" not in names and "site_id" not in {x["name"] for x in extra} and ("component" in names or "psite" in names):
+            extra.append(c("site_id", S, True, description="canonical id of the kinase's own site; null for its protein row"))
+    return columns + extra
+
+
+for _spec in [*TABLES.values(), *RESIM.values()]:
+    _spec["columns"] = with_ids(_spec["columns"])
+
+LICENCES = {"type": "object", "required": ["licences", "non_commercial", "no_redistribution"],
+            "properties": {"licences": {"type": "array", "items": {"type": "string"}},
+                           "non_commercial": {"type": "boolean"}, "no_redistribution": {"type": "boolean"}}}
+COUNTS = {"type": "integer", "minimum": 0}
+IDS = {"type": "array", "items": {"type": "string"}}
+# The fields added in 1.1.
+ECOSYSTEM = {
+    "identifiers": {"type": "object", "required": ["scheme", "unresolved"], "properties": {
+        "scheme": {"type": "string", "const": "ptmweave"}, "key": {"type": "string"}, "resolved": COUNTS,
+        "unresolved": {"type": "array", "items": {
+            "type": "object", "required": ["table", "input", "status", "reason"],
+            "properties": {"table": {"type": "string"}, "input": {"type": "string"}, "status": {"type": "string"},
+                           "reason": {"type": ["string", "null"]}}}}}},
+    "time": {"type": "object", "required": ["input_layout", "time_unit", "times", "times_min"], "properties": {
+        "input_layout": {"type": "string", "const": "named_times/1"},
+        "time_unit": {"type": "string", "enum": ["min", "h", "s"]},
+        "times": {"type": "array", "minItems": 2, "items": {"type": "number"}},
+        "times_min": {"type": "array", "minItems": 2, "items": {"type": "number"}}}},
+    "values": {"type": "object", "required": ["value_type", "baseline", "fitted_scale"], "properties": {
+        "value_type": {"type": "string", "enum": ["linear_fc", "log2_fc", "intensity", "log2_intensity"]},
+        "baseline": {"type": ["number", "null"]}, "fitted_scale": {"type": "string", "const": "linear_fc"},
+        "series_without_baseline": {"type": "array", "items": {"type": "string"}}}},
+    "network_provenance": {"type": "object", "required": [
+        "format", "input_sha256", "edges_sha256", "edges_file", "licences", "sources", "edges_used", "edges_left_out",
+        "score_used_as_weight", "storage"], "properties": {
+        "format": {"type": "string", "const": "ptmweave-network/1"},
+        "input_sha256": {"$ref": "#/$defs/sha256"}, "edges_sha256": {"$ref": "#/$defs/sha256"},
+        "edges_file": {"type": "string", "enum": ["edges.parquet", "edges.csv"],
+                       "description": "the edge table edges_sha256 is of: edges.parquet if the network has it, else edges.csv"},
+        "licences": LICENCES, "sources": {"type": "object"}, "edges_used": COUNTS,
+        "edges_left_out": {"type": "object"}, "score_used_as_weight": {"type": "boolean", "const": False},
+        "storage": {"type": "string", "enum": ["copy", "reference"]}, "manifest": {"type": ["string", "null"]}}},
+    "loss": {"type": "object", "required": ["type", "version", "formula", "comparable"], "description":
+             "the fitted loss; a bundle without it (schema 1.0) has version 1. Objective values are only comparable with the "
+             "same type and version", "properties": {
+        "type": {"type": "string", "enum": ["base", "weighted", "softl1", "cauchy", "arctan"]},
+        "version": {"type": "integer", "enum": [1, 2]}, "formula": {"type": "string"}, "comparable": {"type": "string"},
+        "time_weights": {"type": "string"}}},
+    "kinase_data": {"type": "object", "required": [
+        "fallback", "has_data", "kinases_with_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
+        "sites_dropped", "conditional_weights"], "properties": {
+        "fallback": {"type": "string", "enum": ["drop", "error", "drop_sites"]}, "has_data": {"type": "string"},
+        "kinases_with_data": {"type": "array", "items": {
+            "type": "object", "required": ["kinase", "gene", "data"],
+            "properties": {"kinase": {"type": "string"}, "gene": {"type": ["string", "null"]},
+                           "data": {"type": "string", "enum": ["protein", "phosphosites", "both"]}}}},
+        "kinases_without_data": {"type": "array", "items": {
+            "type": "object", "required": ["kinase", "gene", "lost_sites"],
+            "properties": {"kinase": {"type": "string"}, "gene": {"type": ["string", "null"]}, "lost_sites": IDS}}},
+        "dropped_edges": {"type": "array", "items": {
+            "type": "object", "required": ["source_id", "target_id"],
+            "properties": {"source_id": {"type": "string"}, "target_id": {"type": "string"}}}},
+        "conditional_sites": {"type": "array", "items": {
+            "type": "object", "required": ["site_id", "lost_kinases", "remaining_kinases"],
+            "properties": {"site_id": {"type": "string"}, "lost_kinases": IDS, "remaining_kinases": IDS}}},
+        "sites_without_kinase": IDS, "sites_dropped": IDS, "conditional_weights": {"type": "string"}}},
+    "weight_signs": {"type": "object", "required": ["alpha", "beta"],
+                     "properties": {"alpha": {"type": "string"}, "beta": {"type": "string"}}},
+    "alpha_prior": {"type": ["object", "null"], "required": ["source", "score_kind", "strength", "licences"],
+                    "properties": {"source": {"type": "string", "const": "ptmlink"},
+                                   "score_kind": {"type": "string", "const": "probability"},
+                                   "strength": {"type": "number"}, "licences": LICENCES}},
+    "licences": LICENCES,
+    "starts": {"type": "object", "required": ["count", "table", "params", "summary", "order"], "properties": {
+        "count": {"type": "integer", "minimum": 1}, "table": {"type": "string"}, "params": {"type": "string"},
+        "summary": {"type": "string"}, "order": {"type": "string"}}},
+}
+
 SHA = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 MANIFEST_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://github.com/bibymaths/KinOpt/contracts/kinopt/1.0/manifest.schema.json",
-    "title": "KinOpt run bundle manifest, bundle_schema 1.0",
+    "$id": "https://github.com/bibymaths/KinOpt/contracts/kinopt/1.1/manifest.schema.json",
+    "title": "KinOpt run bundle manifest, bundle_schema 1.1",
     "type": "object",
     "required": ["bundle_schema", "bundle_id", "created_utc", "producer", "workflows", "model", "config",
                  "config_sha256", "parameter_order_sha256", "seeds", "inputs", "files", "missing", "skipped",
-                 "warnings"],
+                 "warnings", *ECOSYSTEM],
     "properties": {
+        **ECOSYSTEM,
         "bundle_schema": {"type": "string", "const": VERSION},
         "bundle_id": {"type": "string", "pattern": "^kopt-[0-9a-f]{16}$"},
         "created_utc": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"},
@@ -254,6 +364,9 @@ TABLES_JSON = {
         "Unknown extra columns are allowed within a minor version; removing or retyping a column needs a major "
         "version.",
         "Every file of the bundle is listed in manifest.json with its sha256 and size; unlisted files are errors.",
+        "Proteins and kinases are UniProt accessions and sites ptmweave ids (site_id); gene symbols are for display.",
+        "Times are in minutes and series are linear fold changes, whatever the input's unit and value type were.",
+        "Weights keep their sign: a negative beta is reported as fitted (manifest.weight_signs).",
         "Core tables are always present; any other table may be absent only if listed in manifest.missing.",
     ],
 }

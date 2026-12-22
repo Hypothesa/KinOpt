@@ -26,10 +26,12 @@ The test configuration is in `pytest.ini`. The tests use small synthetic inputs 
 
 | File | What it checks |
 |---|---|
-| `tests/test_k1_kinase_ordering.py` | Each kinase's activity uses only its own series; reordering `input2` rows changes no result; the written `Estimated` sheet reproduces with each kinase's own β; a mismatched kinase row layout is rejected (defect K1) |
+| `tests/test_k1_kinase_ordering.py` | Each kinase's activity uses only its own series; reordering the interactions changes no result; the written `Estimated` sheet reproduces with each kinase's own β; a mismatched kinase row layout is rejected (defect K1) |
 | `tests/test_scipy_slsqp.py` | `scipy-slsqp` converges with constraint residuals ≤ 1e-10 and stays within the bounds |
 | `tests/test_multistart_selection.py` | Multistart ranking: feasible and successful starts by objective; infeasible starts by violation |
 | `tests/test_input_consistency.py` | Sites without input1 rows, duplicated sites and kinases without series raise errors |
+| `tests/test_named_time_columns.py` | Named times and units, `x1..xN` refused, value types converted to linear fold changes |
+| `tests/test_ecosystem_inputs.py` | Canonical ids, ptmweave's example network (`tests/data/example_network`, invented), the converter, bundle 1.1 and the opt-in prior |
 | `tests/test_ode_copy_option.py` | The workbook is copied into `ode_data_dir` only with `--copy_to_ode_data_dir` |
 | `tests/test_start_seed.py` | The starting values come from `start_seed` |
 | `tests/test_multistart_settings.py` | `n_starts` and `jitter_scale` reach the multistart |

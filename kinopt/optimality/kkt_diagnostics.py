@@ -131,6 +131,30 @@ def kkt_diagnostics(grad, x, A, b, lower, upper, solver_multipliers=None, tolera
     return KKTReport(conditions, multipliers, source, bool(conditions["passed"].all()), details)
 
 
+def kkt_verdict(grad, x, A, b, lower, upper, solver_multipliers=None, scale=1.0, **labels):
+    """`kkt_diagnostics` with the solver's multipliers and, if they do not pass, with estimated ones.
+
+    A point is a KKT point if any multipliers satisfy the conditions. SLSQP reports those of its last step, which are
+    slightly off when the loss has large weights, so a failure with them alone does not reject the point.
+
+    Args:
+        grad, x, A, b, lower, upper, solver_multipliers: As for `kkt_diagnostics`.
+        scale (float): Factor on the gradient and the multipliers: the conditions are those of ``scale`` times the
+            objective (used for version 1 of the ``weighted`` loss, see KNOWN_ISSUES.md, KO1).
+        **labels: ``eq_labels`` and ``param_labels``.
+
+    Returns:
+        KKTReport: The report with the solver's multipliers, or the one with estimated multipliers if only that passes.
+    """
+    g = np.asarray(grad, dtype=float) * scale
+    solver = None if solver_multipliers is None else np.asarray(solver_multipliers, dtype=float) * scale
+    report = kkt_diagnostics(g, x, A, b, lower, upper, solver_multipliers=solver, **labels)
+    if report.passed or solver is None:
+        return report
+    estimated = kkt_diagnostics(g, x, A, b, lower, upper, **labels)
+    return estimated if estimated.passed else report
+
+
 def constraint_matrix(constraints, n_params):
     """Build ``A`` and ``b`` of KinOpt's sum-to-one constraints from ``SumToOne`` constraint dicts.
 

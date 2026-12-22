@@ -38,11 +38,15 @@ const W = 1280, H = 720;
   await page.goto(url);
   await page.waitForSelector('#basic select', { state: 'attached' });
   await caption('kinopt-app: a guided KinOpt run in the browser (local only; the link carries a session token)', 4500);
-  await caption('Step 1 · Inputs: choose input1 (time series) and input2 (kinase–site interactions)', 3500);
+  await caption('Step 1 · Inputs: choose input1 (time series), its canonical ids and the network', 3500);
   await page.setInputFiles('input[data-role=input1]', `${exampleDir}/data/input1.csv`);
   await page.waitForFunction(() => document.querySelector('[data-status=input1]').textContent.includes('bytes'));
   await wait(1200);
-  await page.setInputFiles('input[data-role=input2]', `${exampleDir}/data/input2.csv`);
+  await page.setInputFiles('input[data-role=ids]', `${exampleDir}/data/ids.csv`);
+  await page.setInputFiles('input[data-role=network]', ['manifest.json', 'nodes.parquet', 'edges.parquet']
+    .map((f) => `${exampleDir}/data/network/${f}`));
+  await page.selectOption('[name=time_unit]', 'min');
+  await page.selectOption('[name=value_type]', 'linear_fc');
   await page.waitForFunction(() => !document.querySelector('#to-validation').disabled);
   await caption('The files are copied into the working folder; nothing is written outside it', 3500);
   await page.click('#to-validation');

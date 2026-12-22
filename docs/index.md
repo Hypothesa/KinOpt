@@ -26,7 +26,7 @@ is [doi:10.5281/zenodo.24686728](https://doi.org/10.5281/zenodo.24686728).
 
 KinOpt is organized around a kinase-phosphorylation optimization workflow:
 
-1. Prepare input tables with `processing`.
+1. Prepare a study folder, or the separate input files (see [Inputs](Documentation/inputs.md)).
 2. Fit the kinase weights (α) and kinase-site weights (β) with `kinopt.local`.
 3. Review fitted outputs with `kinopt.fitanalysis`.
 4. Inspect feasibility and optimality diagnostics with `kinopt.optimality`.
@@ -79,7 +79,7 @@ pip install kinopt          # or, in a clone: pixi install
 ## Use cases
 
 Each path below runs on the synthetic example that ships with KinOpt: `kinopt example <folder>` writes a
-`config.toml` and two small input files generated from a fixed seed (three kinases, four sites; random numbers, not
+`config.toml` and small input files (series, ids, a network) generated from a fixed seed (three kinases, four sites; random numbers, not
 biology). All three are run by the test suite exactly as shown here.
 
 ### 1. The command line
@@ -88,7 +88,8 @@ biology). All three are run by the test suite exactly as shown here.
 --8<-- "examples/cli_example.sh"
 ```
 
-`kinopt run` and `kinopt-local` read `config.toml` (the one given with `--config`, else the one above the working
+`kinopt run STUDY` fits a PhosKinTime [study folder](Documentation/inputs.md#study-folder). Without one, `kinopt run` and
+`kinopt-local` read `config.toml` (the one given with `--config`, else the one above the working
 directory, or in a clone the repository's) and accept overrides on the command line. See the
 [Command line](Documentation/cli.md) page for every subcommand and option.
 
@@ -103,7 +104,7 @@ directory, or in a clone the repository's) and accept overrides on the command l
 
 ### 3. A complete script
 
-[`run_kinopt.py`](examples/run_kinopt.py) (download) fits two CSV files without a `config.toml`, writes the results,
+[`run_kinopt.py`](examples/run_kinopt.py) (download) fits the example or your own project, writes the results,
 the run bundle and the network readout tables, and checks the bundle:
 
 ```python
@@ -112,7 +113,7 @@ the run bundle and the network readout tables, and checks the bundle:
 
 ```bash
 python run_kinopt.py                                         # the synthetic example
-python run_kinopt.py --input1 input1.csv --input2 input2.csv --out results --n-starts 64
+python run_kinopt.py --config config.toml --out results --n-starts 64
 ```
 
 ### 4. The guided GUI

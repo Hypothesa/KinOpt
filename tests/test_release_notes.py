@@ -26,3 +26,16 @@ def test_v0_11_0_notes_list_breaking_changes_and_new_features():
         assert needle in breaking, needle
     for needle in ("kinopt-app", "run bundle", "Use cases", "prediction_transform", "KKT", "SLSQP", "kinopt bundle"):
         assert needle in new, needle
+
+
+def test_v0_12_0_notes_state_the_loss_defect_and_the_breaking_changes():
+    text = (NOTES.parent / "v0.12.0.md").read_text()
+    sections = dict(re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.M | re.S))
+    defect = next(v for k, v in sections.items() if k.startswith("Results can change"))
+    for needle in ("0.10.0 and 0.11.0", "KNOWN_ISSUES.md", "wrong α and β"):
+        assert needle in defect, needle
+    for needle in ("loss_version = 2", "not comparable", "time_unit", "value_type", "ptmweave", "input2.csv", "ids.csv",
+                   "kinase_data_fallback", "schema 1.1", "validate_config", "control_protein"):
+        assert needle in sections["Breaking changes"], needle
+    for version in ("v0.10.0", "v0.11.0"):
+        assert "Known defect in this version" in (NOTES.parent / f"{version}.md").read_text()

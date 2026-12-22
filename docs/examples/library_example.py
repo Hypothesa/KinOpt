@@ -2,14 +2,14 @@ from kinopt import api
 from kinopt.bundle import check_bundle
 from kinopt.examples import write_example
 
-# 1. Inputs: the synthetic example (or your own config.toml / input1.csv / input2.csv)
+# 1. Inputs: the synthetic example (or your own config.toml, input1.csv, ids.csv and network folder)
 config_file = write_example("my-project")
 
-# 2. Configure: config.toml plus overrides (or build api.RunConfig(input1=..., input2=..., results_dir=...))
+# 2. Configure: config.toml plus overrides (or build api.RunConfig(input1=..., network=..., ...))
 config = api.load_config(config_file, n_starts=4, plots=False)
 
 # 3. Check the inputs
-report = api.validate_inputs(config.input1, config.input2)
+report = api.validate_config(config)
 print(report.checks[["check", "status", "count"]])
 if not report.ok:
     raise SystemExit("fix the inputs first")

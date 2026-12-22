@@ -20,9 +20,9 @@ Inputs:
 - ``alpha``: "Alpha Values" sheet, columns ``Gene`` (or ``GeneID``/``Protein``), ``Psite``, ``Kinase``,
   ``Alpha``.
 - ``beta``: "Beta Values" sheet, columns ``Kinase``, ``Psite`` (NaN = protein row), ``Beta``.
-- ``series``: input1 table, columns ``GeneID`` (or ``Gene``/``Protein``/``Kinase``), ``Psite``, ``x1`` ...
-  ``xT`` (one column per time point).
-- ``observed``: optional "Observed" sheet (``GeneID``, ``Psite``, ``x1`` ... ``xT``).
+- ``series``: input1 table, columns ``GeneID`` (or ``Gene``/``Protein``/``Kinase``), ``Psite``, time columns
+  (named by the time in minutes).
+- ``observed``: optional "Observed" sheet (``GeneID``, ``Psite``, time columns).
 
 Conventions shared with the sources:
 
@@ -44,6 +44,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 from scipy.integrate import trapezoid
+
+from kinopt.local.utils.timecols import time_columns
 
 EPS = 1e-12
 """Small constant of both sources (time normalization, shares, renormalisation)."""
@@ -84,8 +86,8 @@ def _out_id(s: str):
     return np.nan if s == "" else s
 
 
-def _time_cols(n: int, time_cols: list[str] | None) -> list[str]:
-    cols = list(time_cols) if time_cols is not None else [f"x{i}" for i in range(1, n + 1)]
+def _time_cols(n: int, time_cols: list[str] | None, table: pd.DataFrame | None = None) -> list[str]:
+    cols = list(time_cols) if time_cols is not None else [] if table is None else time_columns(table.columns, what="series")
     if len(cols) != n:
         raise ValueError(f"time_cols ({len(cols)}) and time_points ({n}) differ in length")
     return cols
@@ -235,7 +237,7 @@ def _build(beta, series, time_points, *, alpha=None, observed=None,
            fallback_series=None, time_cols=None, normalize_time=True, min_alpha=0.0,
            beta_bound=4.0, bound_tol=1e-9) -> _Model:
     t = np.asarray(time_points, dtype=np.float64)
-    cols = _time_cols(len(t), time_cols)
+    cols = _time_cols(len(t), time_cols, next((d for d in (series, fallback_series) if d is not None), None))
     m = _Model(time=t, t_auc=_time_axis(t, normalize_time))
     lo, hi = _check_bounds(beta_bound)
 
@@ -298,7 +300,7 @@ def kinase_activity(beta: pd.DataFrame, series: pd.DataFrame, time_points, *,
         beta (pandas.DataFrame): Beta table (``Kinase``, ``Psite``, ``Beta``).
         series (pandas.DataFrame): input1 table (``GeneID``, ``Psite``, time columns).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -329,7 +331,7 @@ def kinase_site_detail(beta: pd.DataFrame, series: pd.DataFrame, time_points, *,
         bound_tol (float): A Beta is at a bound if ``beta <= lower + tol`` or ``beta >= upper - tol``
             (sources: ``|beta| >= bound - tol`` with tol 1e-9).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -404,7 +406,7 @@ def kinase_activity_summary(beta: pd.DataFrame, series: pd.DataFrame, time_point
         beta_bound (float | tuple[float, float]): Beta bounds (default ``(-4, 4)``).
         bound_tol (float): Bound tolerance.
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -465,7 +467,7 @@ def contributions(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame,
         min_alpha (float): Drop edges with ``|alpha| < min_alpha`` first (app's "Min |alpha| edge filter",
             default 0 = keep all; the script has no filter).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -503,7 +505,7 @@ def reconstruction(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame
         transform (str): ``"clip"``, ``"none"`` or ``"softplus"`` (see ``apply_transform``).
         min_alpha (float): Edge filter on ``|alpha|`` (app; default 0).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -579,7 +581,7 @@ def target_dominance(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFra
         n_late (int): Late window length.
         min_alpha (float): Edge filter on ``|alpha|`` (app; default 0).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -623,7 +625,7 @@ def target_fragility(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFra
         normalize_time (bool): AUC over normalized time.
         min_alpha (float): Edge filter on ``|alpha|`` (app; default 0).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -709,7 +711,7 @@ def edge_load(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame, tim
         normalize_time (bool): AUC over normalized time.
         min_alpha (float): Edge filter on ``|alpha|`` (app; default 0).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -752,7 +754,7 @@ def kinase_load(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame, t
         beta_bound (float | tuple[float, float]): Beta bounds (default ``(-4, 4)``).
         bound_tol (float): Bound tolerance.
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -801,7 +803,7 @@ def knockouts(alpha: pd.DataFrame, beta: pd.DataFrame, series: pd.DataFrame, tim
         normalize_time (bool): AUC over normalized time.
         min_alpha (float): Edge filter on ``|alpha|`` (app; default 0).
         time_points (array-like): Time points in minutes, from the run's configuration (no default).
-        time_cols (list[str] | None): Time columns of the series tables (default ``x1`` ... ``xT``).
+        time_cols (list[str] | None): Time columns of the series tables (default: the columns named by a time).
         fallback_series (pandas.DataFrame | None): Second series table, looked up when a (kinase, psite) is not
             in ``series``. The app looked kinase sites up in the Observed (or Estimated) sheet first and in
             input1 second (pass ``series=observed, fallback_series=input1``); the script used the Observed
@@ -1020,7 +1022,7 @@ def network_nodes(edges: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([kin[cols], tar[cols]], ignore_index=True)
 
 
-def control_dag(ko: pd.DataFrame, protein: str = "EGFR", *, topk_per_site: int = 17,
+def control_dag(ko: pd.DataFrame, protein: str, *, topk_per_site: int = 17,
                 min_effect: float = 1e-10) -> pd.DataFrame:
     """Edges of the app's control DAG ``protein -> site -> kinase`` (``build_egfr_control_dag``).
 
@@ -1031,7 +1033,7 @@ def control_dag(ko: pd.DataFrame, protein: str = "EGFR", *, topk_per_site: int =
 
     Args:
         ko (pandas.DataFrame): Output of ``knockouts``.
-        protein (str): Root protein.
+        protein (str): Root protein, as named in ``ko`` (an accession in the tables of a run); there is no default.
         topk_per_site (int): Kinases kept per site.
         min_effect (float): Minimum ``|delta_auc_abs|``.
 

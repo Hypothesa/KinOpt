@@ -57,6 +57,10 @@ ignored by git); the workflow was written for files such as:
 ## Outputs
 
 `python -m processing.cleanup` writes `input1.csv`, `input1_wstd.csv`, `input2.csv`, `input3.csv` and `input4.csv`
-only to the configured output folder, `[paths] data_dir` of `config.toml` (where `kinopt.local` reads `input1.csv`
-and `input2.csv`); existing files of the same name there are replaced. Each `process_*` function also takes an
+only to the configured output folder, `[paths] data_dir` of `config.toml`; existing files of the same name there are replaced. Each `process_*` function also takes an
 `out_dir` argument. Nothing is written next to the code or into other folders.
+
+Time columns are named by their time in minutes. The MS table only numbers its time points, so their times are declared
+in `[processing] ms_times` of `config.toml` (no default). The files still name proteins by gene symbol: list them with
+`kinopt entities`, map them with ptmweave and convert `input2.csv` with `kinopt convert-input2`, as described under
+[Inputs](../inputs.md#upgrading-from-kinopt-011).

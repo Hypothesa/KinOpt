@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from kinopt import api
-from kinopt.bundle import CONTRACT_DIR, check_bundle, load_contract, make_bundle, validate_manifest
+from kinopt.bundle import BUNDLE_SCHEMA, CONTRACT_DIR, check_bundle, load_contract, make_bundle, validate_manifest
 from test_api import write_project
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,10 +34,12 @@ def test_round_trip(results, tmp_path):
     rep = check_bundle(b)
     assert rep.ok, rep.errors
     m = json.loads((b / "manifest.json").read_text())
-    assert m["bundle_schema"] == "1.0" and m["producer"]["kinopt_version"]
+    assert m["bundle_schema"] == "1.1" and m["producer"]["kinopt_version"]
     assert m["config"]["prediction_transform"] == "none" and m["seeds"]["start_seed"] == 20260115
-    assert {i["name"]: i["sha256"] for i in m["inputs"]} == {"input1": _sha(results.input1),
-                                                             "input2": _sha(results.input2)}
+    net = results.network
+    assert {i["name"]: i["sha256"] for i in m["inputs"]} == {
+        "input1": _sha(results.input1), "ids": _sha(results.ids), "network_manifest": _sha(net / "manifest.json"),
+        "network_nodes": _sha(net / "nodes.parquet"), "network_edges": _sha(net / "edges.parquet")}
     # tables carry the workbook's numbers
     wb = pd.read_excel(results.workbook, sheet_name=None)
     edges = pd.read_parquet(b / "tables" / "edge_weights.parquet")
@@ -89,7 +91,7 @@ def test_unlisted_and_missing_files_are_detected(results, tmp_path):
 
 
 def test_manifest_schema_check():
-    contract = load_contract()
+    contract = load_contract("1.0")
     good = json.loads((Path(__file__).parent / "data" / "bundle_manifest_minimal.json").read_text())
     assert validate_manifest(good, contract["manifest_schema"]) == []
     bad = dict(good)
@@ -97,6 +99,15 @@ def test_manifest_schema_check():
     bad["bundle_schema"] = 1
     errors = validate_manifest(bad, contract["manifest_schema"])
     assert any("producer" in e for e in errors) and any("bundle_schema" in e for e in errors)
+
+
+def test_contract_1_0_is_frozen_and_still_checked():
+    hashes = {name: _sha(CONTRACT_DIR.parent / "1.0" / name) for name in ("manifest.schema.json", "tables.json")}
+    assert hashes == {name: _sha(ROOT / "contracts" / "kinopt" / "1.0" / name) for name in hashes}
+    old, new = load_contract("1.0")["tables"], load_contract()["tables"]
+    for name, spec in old.items():  # a minor version only adds
+        facts = [[(c["name"], c["dtype"], c["nullable"]) for c in t["columns"]] for t in (spec, new[name])]
+        assert facts[0] == facts[1][:len(facts[0])], name
 
 
 def test_large_inputs_are_referenced_not_copied(results, tmp_path):
@@ -108,7 +119,7 @@ def test_large_inputs_are_referenced_not_copied(results, tmp_path):
 
 
 def test_published_contract_matches_the_packaged_one():
-    published = ROOT / "contracts" / "kinopt" / "1.0"
+    published = ROOT / "contracts" / "kinopt" / BUNDLE_SCHEMA
     for name in ("manifest.schema.json", "tables.json"):
         assert (published / name).read_text() == (CONTRACT_DIR / name).read_text(), name
 

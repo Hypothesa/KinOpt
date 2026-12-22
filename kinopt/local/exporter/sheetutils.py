@@ -6,13 +6,15 @@ from kinopt.local.config import constants
 from kinopt.local.exporter.helpers import build_genes_data
 from kinopt.local.exporter.plotout import *
 from kinopt.local.config.logconf import LazyLogger
+from kinopt.local.utils.timecols import format_time
+from kinopt.inputs.ids import site_id
 
 logger = LazyLogger()
 
 
 def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values, beta_values,
                    result, mse, rmse, mae, mape, r_squared, loss_type="weighted", out_file=None, out_dir=None,
-                   time_points=None, plots=True, summary_extra=None):
+                   time_points=None, plots=True, summary_extra=None, genes=None, conditional=None):
     """Log the fit, draw the per-gene plots and write the results workbook.
 
     Writes ``OUT_FILE`` with the sheets "Alpha Values", "Beta Values", "Summary", "Observed",
@@ -37,13 +39,19 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
         loss_type (str): Loss used for the objective; names the "Objective (<loss_type>)" row.
         out_file (str | Path | None): Results workbook; defaults to ``OUT_FILE`` from config.toml.
         out_dir (str | Path | None): Folder for the per-gene plots; defaults to ``OUT_DIR`` from config.toml.
-        time_points (array | None): Time points for the plots; defaults to ``TIME_POINTS`` from config.toml.
+        time_points (array | None): Times in minutes, for the plots and the column headers of the series sheets;
+            defaults to ``TIME_POINTS`` from config.toml.
+        genes (dict | None): Gene symbol per accession, written next to the ids for display.
+        conditional (set | None): ``(gene, psite)`` of the sites that lost a kinase without data; the "Conditional"
+            column of "Alpha Values" is true for their weights.
         plots (bool): Draw the per-gene plots.
         summary_extra (dict | None): Further Summary rows (metric name -> value), e.g. the prediction transform.
     """
     out_file = constants.OUT_FILE if out_file is None else out_file
     out_dir = constants.OUT_DIR if out_dir is None else out_dir
     time_points = constants.TIME_POINTS if time_points is None else time_points
+    genes = genes or {}
+    conditional = conditional or set()
     logger.info("Optimized Alpha values:")
     for (gene, psite), kinases in alpha_values.items():
         logger.info(f"Protein {gene}, Psite {psite}:")
@@ -83,12 +91,15 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
         alpha_list = []
         for (gene, psite), kinases in alpha_values.items():
             for kinase, value in kinases.items():
-                alpha_list.append({'Gene': gene, 'Psite': psite, 'Kinase': kinase, 'Alpha': value})
+                alpha_list.append({'Gene': gene, 'Psite': psite, 'Kinase': kinase, 'Alpha': value,
+                                   'Site ID': site_id(gene, psite), 'Gene Symbol': genes.get(gene),
+                                   'Kinase Symbol': genes.get(kinase), 'Conditional': (gene, psite) in conditional})
         pd.DataFrame(alpha_list).to_excel(writer, sheet_name="Alpha Values", index=False)
 
         beta_list = []
         for (kinase, psite), value in beta_values.items():
-            beta_list.append({'Kinase': kinase, 'Psite': psite, 'Beta': value})
+            beta_list.append({'Kinase': kinase, 'Psite': psite, 'Beta': value, 'Site ID': site_id(kinase, psite),
+                              'Kinase Symbol': genes.get(kinase)})
         pd.DataFrame(beta_list).to_excel(writer, sheet_name="Beta Values", index=False)
 
         summary = {
@@ -102,22 +113,25 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
             summary['Value'].append(value)
         pd.DataFrame(summary).to_excel(writer, sheet_name="Summary", index=False)
 
-        timepoints = [f'x{i + 1}' for i in range(P_init_dense.shape[1])]
+        # Time columns are named by their time in minutes.
+        timepoints = [format_time(t) for t in time_points]
+        ids_df = pd.DataFrame({'Site ID': [site_id(g, p) for g, p in P_initial],
+                               'Gene Symbol': [genes.get(g) for g, _ in P_initial]})
 
         # The Observed sheet keys rows by "GeneID"; Estimated and Residuals use "Gene".
         observed_keys_df = pd.DataFrame(list(P_initial.keys()), columns=["GeneID", "Psite"])
         observed_df = pd.DataFrame(P_init_dense, columns=timepoints)
-        observed_df = pd.concat([observed_keys_df, observed_df], axis=1)
+        observed_df = pd.concat([observed_keys_df, observed_df, ids_df], axis=1)
         observed_df.to_excel(writer, sheet_name="Observed", index=False)
 
         estimated_keys_df = pd.DataFrame(list(P_initial.keys()), columns=["Gene", "Psite"])
         estimated_df = pd.DataFrame(P_estimated, columns=timepoints)
-        estimated_df = pd.concat([estimated_keys_df, estimated_df], axis=1)
+        estimated_df = pd.concat([estimated_keys_df, estimated_df, ids_df], axis=1)
         estimated_df.to_excel(writer, sheet_name="Estimated", index=False)
 
         residuals_keys_df = pd.DataFrame(list(P_initial.keys()), columns=["Gene", "Psite"])
         residuals_df = pd.DataFrame(residuals, columns=timepoints)
-        residuals_df = pd.concat([residuals_keys_df, residuals_df], axis=1)
+        residuals_df = pd.concat([residuals_keys_df, residuals_df, ids_df], axis=1)
         residuals_df.to_excel(writer, sheet_name="Residuals", index=False)
 
 

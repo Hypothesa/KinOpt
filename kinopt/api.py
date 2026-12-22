@@ -3,8 +3,8 @@
 The command line (``kinopt run``, ``kinopt-local``) and the GUI (``kinopt-app``) call these same functions::
 
     from kinopt import api
-    config = api.load_config("config.toml", n_starts=8)        # or api.RunConfig(input1=..., input2=..., ...)
-    report = api.validate_inputs(config.input1, config.input2)
+    config = api.load_config("config.toml", n_starts=8)        # or api.RunConfig(input1=..., network=..., ...)
+    report = api.validate_config(config)
     result = api.run(config)                                    # writes config.results_dir
     results = api.read_results(config.results_dir)
 
@@ -25,7 +25,9 @@ import numpy as np
 import pandas as pd
 
 from kinopt import __version__
-from kinopt.local.objfn.minfn import PREDICTION_TRANSFORMS
+from kinopt.local.objfn.minfn import LOSS_VERSION, LOSS_VERSIONS, PREDICTION_TRANSFORMS, loss_record
+from kinopt.inputs import InputError, prepare_inputs, resolve_kinase_data_fallback, value_type_name
+from kinopt.local.utils.timecols import unit_factor
 from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
 
 try:
@@ -35,37 +37,43 @@ except ModuleNotFoundError:  # pragma: no cover
 
 #: Seeds of the multistart: start i uses BASE_SEED + i.
 BASE_SEED = 20260115
-TIME_COLUMNS = [f"x{i}" for i in range(1, 15)]
 
-_PATH_FIELDS = ("input1", "input2", "results_dir", "copy_to_ode_data_dir")
+_PATH_FIELDS = ("input1", "network", "ids", "results_dir", "copy_to_ode_data_dir", "alpha_prior")
 
 
 @dataclass
 class RunConfig:
-    """Every setting of a KinOpt run. Defaults are those of the shipped config.toml, except ``time_points``,
-    which has no default.
+    """Every setting of a KinOpt run. Defaults are those of the shipped config.toml. The files, ``time_unit`` and
+    ``value_type`` have no default: they describe the data, and KinOpt assumes nothing about it.
 
     Attributes:
-        input1 (Path): Time series CSV (``GeneID, Psite, x1..x14``).
-        input2 (Path): Interactions CSV (``GeneID, Psite, Kinase``).
+        input1 (Path): Time series CSV: the key column of ``ids`` and one column per time, named by the time.
+        network (Path): A ptmweave network folder (``ptmweave-network/1``).
+        ids (Path): The canonical ids of input1's rows, from ``ptmweave map --key``.
         results_dir (Path): Output folder of the run.
+        time_unit (str): Unit of input1's time headers: ``min``, ``h`` or ``s``.
+        value_type (str): What input1's values are: ``linear_fc``, ``log2_fc``, ``intensity`` or
+            ``log2_intensity``. KinOpt fits linear fold changes.
+        baseline (float | str | None): Reference time of intensities, in ``time_unit``, or ``"first"``.
         method (str): Solver; ``scipy-slsqp`` keeps the constraints exactly, the others are approximate.
         n_starts (int): Number of multistart starts.
         jitter_scale (float): Jitter of the starting values, as a fraction of each bound's span.
         start_seed (int): Seed of the starting values; start i of the multistart uses seed ``base_seed + i``.
         base_seed (int): First seed of the multistart.
         loss_type (str): ``base``, ``weighted``, ``softl1``, ``cauchy`` or ``arctan``.
+        loss_version (int): Scaling of the ``weighted`` loss: 2, or 1 only to reproduce a run of KinOpt 0.10.0 or 0.11.0
+            (it stops too early on fold changes; KNOWN_ISSUES.md, KO1).
         lower_bound (float): Lower bound of β.
         upper_bound (float): Upper bound of β.
-        estimate_missing_kinases (bool): Keep sites whose kinases have no input1 rows (they stop the run with an
-            error); with False such sites are dropped.
+        estimate_missing_kinases (bool | None): Deprecated name of ``kinase_data_fallback``: True is ``error``, False is
+            ``drop_sites``. Always None after construction.
         scaling_method (str): Scaling of the time series (``none``, ``min_max``, ``log``, ...).
         split_point (int): Split for ``temporal`` scaling.
         segment_points (list[int]): Segments for ``segmented`` scaling.
         prediction_transform (str): ``none`` (default from 0.11.0), ``clip`` (the default up to 0.10.0) or
             ``softplus``; applied in the objective and in Estimated. Negative predictions are flagged per site.
-        time_points (list[float]): Time of input1's columns x1, x2, ... in minutes (plots, reports, bundle).
-            Required: it comes from the configuration (``[kinopt] time_points``); there is no default time grid.
+        time_points (list[float] | None): Optional check: the times input1 must have, in minutes. The times
+            themselves come from input1's headers; there is no default time grid.
         out_file (str): Name of the results workbook.
         n_jobs (int): Parallel workers of the multistart (-1: all cores).
         init_strategy (str): Multistart starting points: ``hybrid``, ``jitter`` or ``uniform``.
@@ -74,21 +82,34 @@ class RunConfig:
         report (bool): Organize the outputs into folders and write ``report.html``.
         copy_to_ode_data_dir (Path | None): Also copy the workbook into this folder.
         bundle (bool): Write the run bundle ``<results_dir>/<results_dir name>.kinopt.zip`` (see ``kinopt.bundle``).
+        alpha_prior (Path | None): Opt-in prior on α: a ptmlink bundle with calibrated probabilities (CC BY-NC-SA
+            data; the licence is recorded in the results). None: no prior.
+        control_protein (str | None): Protein of the table ``control_dag`` (its sites and their kinases), as an accession or
+            a gene symbol of a fitted site. None: the table is empty.
+        alpha_prior_strength (float | None): Weight of the prior's penalty; required with ``alpha_prior``.
+        kinase_data_fallback (str): A kinase with neither a protein nor a site series: ``drop`` (default: only that
+            kinase; the site keeps its others, and their α are flagged as conditional), ``error`` (the run stops) or
+            ``drop_sites`` (every site of the kinase is dropped).
     """
 
     input1: Path
-    input2: Path
+    network: Path
+    ids: Path
     results_dir: Path
-    time_points: list
+    time_unit: str
+    value_type: str
+    baseline: float | str | None = None
+    time_points: list | None = None
     method: str = "scipy-slsqp"
     n_starts: int = 64
     jitter_scale: float = 0.10
     start_seed: int = 20260115
     base_seed: int = BASE_SEED
     loss_type: str = "weighted"
+    loss_version: int = LOSS_VERSION
     lower_bound: float = -4.0
     upper_bound: float = 4.0
-    estimate_missing_kinases: bool = True
+    estimate_missing_kinases: bool | None = None
     scaling_method: str = "none"
     split_point: int = 9
     segment_points: list = field(default_factory=lambda: [0, 3, 6, 9, 14])
@@ -101,6 +122,10 @@ class RunConfig:
     report: bool = True
     copy_to_ode_data_dir: Path | None = None
     bundle: bool = True
+    alpha_prior: Path | None = None
+    alpha_prior_strength: float | None = None
+    kinase_data_fallback: str = "drop"
+    control_protein: str | None = None
 
     def __post_init__(self):
         for name in _PATH_FIELDS:
@@ -112,9 +137,24 @@ class RunConfig:
         if self.prediction_transform not in PREDICTION_TRANSFORMS:
             raise ValueError(f"prediction_transform {self.prediction_transform!r} is not supported; choose from "
                              f"{', '.join(PREDICTION_TRANSFORMS)}")
+        if self.loss_version not in LOSS_VERSIONS:
+            raise ValueError(f"loss_version {self.loss_version!r} is not supported; choose from "
+                             f"{', '.join(map(str, LOSS_VERSIONS))}")
         if int(self.n_starts) < 1:
             raise ValueError("n_starts must be at least 1")
-        self.time_points = [float(t) for t in self.time_points]
+        # The default cannot be told from a given "drop" here; load_config and replace see which name was given.
+        given = None if self.estimate_missing_kinases is not None and self.kinase_data_fallback == "drop" \
+            else self.kinase_data_fallback
+        self.kinase_data_fallback = resolve_kinase_data_fallback(given, self.estimate_missing_kinases)
+        self.estimate_missing_kinases = None
+        unit_factor(self.time_unit)
+        self.value_type = value_type_name(self.value_type)
+        if self.baseline == "":
+            self.baseline = None
+        self.control_protein = str(self.control_protein or "").strip() or None
+        self.time_points = None if not self.time_points else [float(t) for t in self.time_points]
+        if (self.alpha_prior is None) != (self.alpha_prior_strength is None):
+            raise ValueError("alpha_prior and alpha_prior_strength are set together")
         self.segment_points = [int(p) for p in self.segment_points]
 
     @property
@@ -125,13 +165,51 @@ class RunConfig:
     def to_dict(self) -> dict:
         """Return the configuration as JSON-serializable values (paths as strings)."""
         out = dataclasses.asdict(self)
+        out.pop("estimate_missing_kinases")  # its value is in kinase_data_fallback
         for name in _PATH_FIELDS:
             out[name] = None if out[name] is None else str(out[name])
         return out
 
     def replace(self, **overrides) -> "RunConfig":
         """Return a copy with some settings changed (unknown names raise TypeError)."""
-        return dataclasses.replace(self, **overrides)
+        return dataclasses.replace(self, **_fallback_settings(overrides))
+
+
+def _control_protein(name, fitted, genes) -> str | None:
+    """The accession of ``control_protein`` among the proteins with a fitted site; None if none is configured.
+
+    Raises:
+        InputError: No protein with a fitted site has this accession or symbol, or several have the symbol.
+    """
+    if name is None:
+        return None
+    hits = [name] if name in fitted else sorted(a for a in fitted if genes.get(a) == name)
+    if len(hits) != 1:
+        what = f"is the symbol of several: {', '.join(hits)}; give the accession" if hits else "has no fitted site"
+        raise InputError(f"control_protein {name!r} {what}")
+    return hits[0]
+
+
+def _fallback_settings(settings: dict) -> dict:
+    """Settings of one source with the deprecated ``estimate_missing_kinases`` replaced by ``kinase_data_fallback``."""
+    out = dict(settings)
+    old = out.pop("estimate_missing_kinases", None)
+    if old is not None:
+        out["kinase_data_fallback"] = resolve_kinase_data_fallback(out.get("kinase_data_fallback"), old)
+    return out
+
+
+class UndeclaredInputError(ValueError):
+    """The configuration does not say what input1 holds.
+
+    Attributes:
+        names (list): The missing settings, of ``time_unit`` and ``value_type``.
+    """
+
+    def __init__(self, path, names):
+        self.names = list(names)
+        super().__init__(f"{path} does not declare [kinopt] {' and '.join(names)}: time_unit is min, h or s; value_type is "
+                         "linear_fc, log2_fc, intensity or log2_intensity")
 
 
 def load_config(path=None, **overrides) -> RunConfig:
@@ -165,11 +243,20 @@ def load_config(path=None, **overrides) -> RunConfig:
     data_dir = root / paths.get("data_dir", "data")
     values = {
         "input1": data_dir / kin.get("input1", "input1.csv"),
-        "input2": data_dir / kin.get("input2", "input2.csv"),
+        "network": data_dir / kin.get("network", "network"),
+        "ids": data_dir / kin.get("ids", "ids.csv"),
         "results_dir": root / paths.get("results_dir", "results"),
         "out_file": kin.get("out_file", "kinopt_results.xlsx"),
     }
+    if kin.get("alpha_prior"):
+        values["alpha_prior"] = data_dir / kin["alpha_prior"]
+    if "input2" in kin and "network" not in kin:
+        raise ValueError(f"{path}: input2 is no longer read. Set [kinopt] network to a ptmweave network folder and ids to "
+                         "the output of `ptmweave map --key`; `kinopt convert-input2` makes a network from input2.csv")
     simple = {f.name for f in dataclasses.fields(RunConfig)} - set(values) - set(_PATH_FIELDS)
+    if {"estimate_missing_kinases", "kinase_data_fallback"} & set(overrides):  # an override replaces either name
+        kin = {k: v for k, v in kin.items() if k not in ("estimate_missing_kinases", "kinase_data_fallback")}
+    kin = _fallback_settings(kin)
     for key in simple:
         if key in kin:
             values[key] = kin[key]
@@ -179,10 +266,10 @@ def load_config(path=None, **overrides) -> RunConfig:
     unknown = set(overrides) - {f.name for f in dataclasses.fields(RunConfig)}
     if unknown:
         raise TypeError(f"Unknown settings: {', '.join(sorted(unknown))}")
-    values.update(overrides)
-    if values.get("time_points") is None:
-        raise ValueError(f"{path} has no [kinopt] time_points: list the time points of input1's columns x1, x2, ... "
-                         "(in minutes)")
+    values.update(_fallback_settings(overrides))
+    absent = [k for k in ("time_unit", "value_type") if not values.get(k)]
+    if absent:
+        raise UndeclaredInputError(path, absent)
     return RunConfig(**values)
 
 
@@ -195,9 +282,9 @@ class ValidationReport:
     Attributes:
         checks (DataFrame): One row per check: 'check', 'status' (``ok``, ``warning``, ``error``), 'count',
             'detail'.
-        coverage (dict): Counts: sites, kinases, kinases_with_series, sites_with_series, input1_rows,
-            input2_rows, edges.
-        skipped (DataFrame): Sites that a run would drop (``GeneID``, ``Psite``, ``reason``).
+        coverage (dict): Counts: sites, kinases, kinases_with_series, input1_rows, unresolved, edges (kinase-site
+            pairs) and network_edges.
+        skipped (DataFrame): Sites that a run drops (``GeneID``, ``Psite``, ``reason``).
     """
 
     checks: pd.DataFrame
@@ -215,103 +302,91 @@ class ValidationReport:
         return self.errors.empty
 
 
-def _kinase_list(value) -> list:
-    return [k.strip() for k in str(value).strip("{}").split(",") if k.strip()]
-
-
-def validate_inputs(input1, input2, estimate_missing_kinases=True) -> ValidationReport:
-    """Check input1 and input2 before a run: columns, IDs, duplicates, coverage and what a run would skip.
-
-    The checks mirror what ``kinopt.local`` requires: a site of input2 without an input1 row, a duplicated site,
-    and (with ``estimate_missing_kinases``) a kinase without any input1 series stop a run with an error.
+def validate_inputs(input1, network, ids, time_unit, value_type, baseline=None, time_points=None,
+                    estimate_missing_kinases=None, kinase_data_fallback=None) -> ValidationReport:
+    """Check the inputs before a run, with the code the run itself uses, and count what it would leave out.
 
     Args:
-        input1 (str | Path | DataFrame): Time series (``GeneID, Psite, x1..x14``).
-        input2 (str | Path | DataFrame): Interactions (``GeneID, Psite, Kinase``).
-        estimate_missing_kinases (bool): As the run setting; with False, sites with a kinase without series are
-            dropped (warning) instead of stopping the run (error).
+        input1 (str | Path | DataFrame): Time series: the key column of ``ids`` and one column per time.
+        network (str | Path): A ``ptmweave-network/1`` folder.
+        ids (str | Path | DataFrame): Output of ``ptmweave map --key``.
+        time_unit (str): Unit of the time headers.
+        value_type (str): What the values are.
+        baseline (float | str | None): Reference time of intensities, or ``"first"``.
+        time_points (list | None): Optional check: the expected times in minutes.
+        estimate_missing_kinases (bool | None): Deprecated name of ``kinase_data_fallback``.
+        kinase_data_fallback (str | None): As the run setting; ``error`` reports an error, the others a warning.
 
     Returns:
         ValidationReport: Checks, coverage and the sites a run would skip.
     """
+    fallback = resolve_kinase_data_fallback(kinase_data_fallback, estimate_missing_kinases)
     rows = []
 
     def add(check, status, count=0, detail=""):
         rows.append({"check": check, "status": status, "count": int(count), "detail": detail})
 
-    def read(x, name):
-        if isinstance(x, pd.DataFrame):
-            return x.copy()
-        try:
-            return pd.read_csv(x)
-        except Exception as exc:  # unreadable file
-            add(f"{name} readable", "error", 1, str(exc))
-            return None
-
-    d1, d2 = read(input1, "input1"), read(input2, "input2")
-    coverage = {"input1_rows": 0, "input2_rows": 0, "sites": 0, "kinases": 0, "kinases_with_series": 0,
-                "sites_with_series": 0, "edges": 0}
     skipped = pd.DataFrame(columns=["GeneID", "Psite", "reason"])
-    if d1 is None or d2 is None:
-        return ValidationReport(pd.DataFrame(rows), coverage, skipped)
-
-    need1, need2 = ["GeneID", "Psite"] + TIME_COLUMNS, ["GeneID", "Psite", "Kinase"]
-    miss1 = [c for c in need1 if c not in d1.columns]
-    miss2 = [c for c in need2 if c not in d2.columns]
-    if miss1 or miss2:
-        add("missing columns", "error", len(miss1) + len(miss2),
-            "; ".join(x for x in (f"input1: {', '.join(miss1)}" if miss1 else "",
-                                  f"input2: {', '.join(miss2)}" if miss2 else "") if x))
-        return ValidationReport(pd.DataFrame(rows), coverage, skipped)
-    add("missing columns", "ok")
-
-    d1["Psite"] = d1["Psite"].fillna("")
-    d2["Psite"] = d2["Psite"].fillna("")
-    coverage.update(input1_rows=len(d1), input2_rows=len(d2))
-
-    nonnum = d1[TIME_COLUMNS].apply(pd.to_numeric, errors="coerce").isna().any(axis=1)
-    add("time series values", "error" if nonnum.any() else "ok", nonnum.sum(),
-        f"rows with missing or non-numeric x1..x14: "
-        f"{', '.join((d1.loc[nonnum, 'GeneID'] + ' ' + d1.loc[nonnum, 'Psite']).head(10))}" if nonnum.any() else "")
-
-    dup1 = d1.duplicated(["GeneID", "Psite"], keep=False)
-    add("duplicated input1 row", "warning" if dup1.any() else "ok", dup1.sum(),
-        "the first row of each (GeneID, Psite) is used" if dup1.any() else "")
-
-    dup2 = d2.duplicated(["GeneID", "Psite"], keep=False)
-    add("duplicated site", "error" if dup2.any() else "ok", d2[dup2].drop_duplicates(["GeneID", "Psite"]).shape[0],
-        ", ".join((d2.loc[dup2, "GeneID"] + " " + d2.loc[dup2, "Psite"]).drop_duplicates().head(10)))
-
-    keys1 = set(zip(d1["GeneID"], d1["Psite"]))
-    no_row = [(g, p) for g, p in zip(d2["GeneID"], d2["Psite"]) if (g, p) not in keys1]
-    add("site without input1 row", "error" if no_row else "ok", len(no_row),
-        ", ".join(f"{g} {p}" for g, p in no_row[:10]))
-
-    kin_lists = d2["Kinase"].map(_kinase_list)
-    empty = kin_lists.map(len) == 0
-    add("site without kinases", "error" if empty.any() else "ok", empty.sum(),
-        ", ".join((d2.loc[empty, "GeneID"] + " " + d2.loc[empty, "Psite"]).head(10)))
-
-    kinases = sorted({k for ks in kin_lists for k in ks})
-    genes1 = set(d1["GeneID"])
-    without = [k for k in kinases if k not in genes1]
-    if without and estimate_missing_kinases:
-        add("kinase without series", "error", len(without), ", ".join(without[:20]))
-    elif without:
-        add("kinase without series", "warning", len(without),
-            f"sites with these kinases are skipped: {', '.join(without[:20])}")
-        drop = kin_lists.map(lambda ks: any(k in without for k in ks))
-        skipped = d2.loc[drop, ["GeneID", "Psite"]].assign(reason="a kinase has no input1 series")
+    try:
+        p = prepare_inputs(input1, network, ids, time_unit, value_type, baseline, time_points,
+                           kinase_data_fallback=fallback)
+    except ValueError as exc:  # InputError, and undeclared units
+        add("inputs readable", "error", 1, str(exc))
+        return ValidationReport(pd.DataFrame(rows), {}, skipped)
+    prov, ident, values = (p.record[k] for k in ("network_provenance", "identifiers", "values"))
+    add("inputs readable", "ok")
+    add("times", "ok", len(p.time_points), f"{', '.join(f'{t:g}' for t in p.time_points)} min")
+    add("values", "ok", detail=f"{values['value_type']}, fitted as linear fold changes")
+    lost = values["series_without_baseline"]
+    add("series without a baseline value", "warning" if lost else "ok", len(lost), ", ".join(lost[:10]))
+    un = ident["unresolved"]
+    add("unresolved input1 rows", "warning" if un else "ok", len(un),
+        "not fitted: " + "; ".join(f"{u['input']} ({u['status']})" for u in un[:10]) if un else "")
+    add("unmapped network entities", "warning" if prov["unmapped"] else "ok", len(prov["unmapped"]),
+        ", ".join(u["entity"] for u in prov["unmapped"][:10]))
+    left = prov["edges_left_out"]
+    n = left.get("phosphatase", 0)
+    add("phosphatase edges", "warning" if n else "ok", n, "sign -1: reported, not fitted" if n else "")
+    others = {k: v for k, v in left.items() if k != "phosphatase"}
+    add("other network edges not fitted", "ok", sum(others.values()), ", ".join(f"{k} {v}" for k, v in others.items()))
+    kinds = ", ".join(f"{db} {e['score_kind']}" for db, e in prov["sources"].items() if e["edges_used"])
+    add("scores", "ok", detail=f"{kinds}: recorded, not used as weights" if kinds else "")
+    lic = prov["licences"]
+    limits = [t for t, on in (("non-commercial", lic["non_commercial"]), ("no redistribution", lic["no_redistribution"])) if on]
+    add("network licence", "warning" if limits else "ok", detail=", ".join([*lic["licences"], *limits]))
+    kinases = sorted({k for ks in p.interactions["Kinase"] for k in ks})
+    if p.missing_kinases:
+        names = ", ".join(f"{k} ({p.genes[k]})" if k in p.genes else k for k in p.missing_kinases[:20])
+        if fallback == "error":
+            add("kinase without series", "error", len(p.missing_kinases),
+                f"{names}; add their series, or set kinase_data_fallback to drop or drop_sites")
+        else:
+            what = "dropped" if fallback == "drop" else "dropped with their sites"
+            add("kinase without series", "warning", len(p.missing_kinases),
+                f"{what}: {names}; {len(p.dropped_edges)} edges lost, {len(p.skipped)} sites not fitted")
+        skipped = p.skipped
+        cond = p.record["kinase_data"]["conditional_sites"]
+        if cond:
+            add("sites that lost a kinase", "warning", len(cond), "their weights are conditional on the drop: "
+                + ", ".join(s["site_id"] for s in cond[:10]))
     else:
         add("kinase without series", "ok")
-
-    coverage.update(sites=int(d2.drop_duplicates(["GeneID", "Psite"]).shape[0]), kinases=len(kinases),
-                    kinases_with_series=len(kinases) - len(without),
-                    sites_with_series=len(d2) - len(no_row), edges=int(kin_lists.map(len).sum()))
-    add("coverage", "ok", coverage["sites"],
-        f"{coverage['sites']} sites, {coverage['kinases']} kinases ({coverage['kinases_with_series']} with input1 "
-        f"series), {coverage['edges']} kinase-site edges")
+    if p.interactions.empty:
+        add("fitted sites", "error", 1, "no site of input1 has a phosphorylation edge in the network")
+    with_series = len(set(kinases) - set(p.missing_kinases))
+    coverage = {"input1_rows": ident["resolved"] + len(un), "unresolved": len(un), "sites": len(p.interactions),
+                "kinases": len(kinases), "kinases_with_series": with_series,
+                "edges": int(p.interactions["Kinase"].map(len).sum()), "network_edges": len(p.network.edges)}
+    add("coverage", "ok", coverage["sites"], f"{coverage['sites']} sites, {coverage['kinases']} kinases ({with_series} with "
+        f"input1 series), {coverage['edges']} kinase-site edges")
     return ValidationReport(pd.DataFrame(rows), coverage, skipped.reset_index(drop=True))
+
+
+def validate_config(config: RunConfig) -> ValidationReport:
+    """`validate_inputs` with the files and declarations of a RunConfig."""
+    c = config
+    return validate_inputs(c.input1, c.network, c.ids, c.time_unit, c.value_type, c.baseline, c.time_points,
+                           kinase_data_fallback=c.kinase_data_fallback)
 
 
 # ------------------------------------------------------------------------------------------------------ run
@@ -324,7 +399,7 @@ class RunResult:
         config (RunConfig): The configuration used.
         results_dir (Path): Output folder.
         workbook (Path): Results workbook.
-        best_objective (float): Objective of the selected start.
+        best_objective (float): Objective of the selected start (with a prior: loss plus penalty).
         selected_start (int): Start id of the selected start.
         multistart (DataFrame): One row per start: start_id, seed, fun, success, constr_violation, runtime_s.
         kkt: KKT diagnostics of the selected start (``kinopt.optimality.kkt_diagnostics.KKTReport``).
@@ -366,11 +441,197 @@ def _sha256(path) -> str:
     return h.hexdigest()
 
 
-def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
+#: File in the results folder with the series the model used (accessions, times in minutes, scaled as configured).
+FITTED_SERIES = "fitted_series.csv"
+#: What the signs of the weights mean; copied into every result.
+WEIGHT_SIGNS = {
+    "alpha": "share of a site's signal assigned to a kinase: 0 <= alpha <= 1, sum 1 per site; never negative",
+    "beta": "weight of a kinase's own series (protein or site) in its activity: between the configured bounds, sum 1 per "
+            "kinase. A negative beta is kept: it means the component counts against the kinase's activity (it falls when "
+            "the activity rises). It is a fitted coefficient, not evidence of inhibition, and is never clipped",
+}
+
+
+def _input_files(c: RunConfig) -> list:
+    """Name, path, sha256 and size of every input file."""
+    from kinopt.inputs import read_network
+    files = {"input1": c.input1, "ids": c.ids}
+    files.update({f"network_{k}": p for k, p in read_network(c.network).files.items()})
+    if c.alpha_prior is not None:
+        files.update(alpha_prior_manifest=c.alpha_prior / "manifest.json", alpha_prior_edges=c.alpha_prior / "edges.parquet")
+    missing = [f"{n} ({p})" for n, p in files.items() if not Path(p).is_file()]
+    if missing:
+        raise InputError(f"input files not found: {', '.join(missing)}")
+    return [{"name": n, "path": str(p), "sha256": _sha256(p), "bytes": Path(p).stat().st_size} for n, p in files.items()]
+
+
+def _log_inputs(prepared, logger) -> None:
+    """Log what the inputs are and everything that is not fitted."""
+    rec = prepared.record
+    prov, lic = rec["network_provenance"], rec["network_provenance"]["licences"]
+    logger.info(f"Times (min): {', '.join(f'{t:g}' for t in prepared.time_points)}; values: {rec['values']['value_type']}")
+    logger.info(f"Network {prov['format']}: {prov['edges_used']} edges fitted ({prov['kinase_site_pairs']} kinase-site "
+                f"pairs), not fitted: {prov['edges_left_out'] or 'none'}; scores are not used as weights")
+    logger.info(f"Network licences: {', '.join(lic['licences'])}; non-commercial: {lic['non_commercial']}; "
+                f"no redistribution: {lic['no_redistribution']}")
+    for u in rec["identifiers"]["unresolved"]:
+        logger.warning(f"input1 row {u['input']!r} has no canonical id ({u['status']}: {u['reason']}); not fitted")
+    for k in rec["values"]["series_without_baseline"]:
+        logger.warning(f"input1 row {k!r} has no value at the baseline; not fitted")
+    data = rec["kinase_data"]
+    for k in data["kinases_without_data"]:
+        logger.warning(f"Kinase {k['kinase']} ({k['gene']}) has no data; kinase_data_fallback = {data['fallback']!r} "
+                       f"removes it from {len(k['lost_sites'])} site(s): {', '.join(k['lost_sites'])}")
+    for s in data["conditional_sites"]:
+        logger.warning(f"Site {s['site_id']} lost {', '.join(s['lost_kinases'])}; the weights of its remaining kinases "
+                       f"({', '.join(s['remaining_kinases'])}) are conditional on the drop")
+    for r in prepared.skipped.itertuples():
+        logger.warning(f"Site {r.GeneID} {r.Psite} dropped: {r.reason}")
+
+
+def _dropped_sheet(prepared) -> pd.DataFrame:
+    """The workbook's sheet of every kinase-site pair that ``kinase_data_fallback`` removed."""
+    from kinopt.inputs import site_id
+    d, genes = prepared.dropped_edges, prepared.genes
+    return pd.DataFrame({"Kinase": d["kinase"], "Gene": d["protein"], "Psite": d["psite"],
+                         "Kinase Has Data": d["kinase_has_data"], "Site Fitted": d["site_fitted"],
+                         "Remaining Kinases": d["remaining_kinases"],
+                         "Site ID": [site_id(g, p) for g, p in zip(d["protein"], d["psite"])],
+                         "Gene Symbol": d["protein"].map(genes.get), "Kinase Symbol": d["kinase"].map(genes.get)})
+
+
+def _metadata_sheet(prepared, prior) -> pd.DataFrame:
+    """The workbook's Metadata sheet: what the numbers are, where the network came from and under which licences."""
+    rec, prov = prepared.record, prepared.record["network_provenance"]
+    lic = prov["licences"]
+    rows = {
+        "kinopt_version": __version__, "identifiers": "ptmweave canonical ids (UniProt accession, ACC-RES-POS-PTM)",
+        "time_unit": "min", "input_time_unit": rec["time"]["time_unit"], "value_type": "linear_fc",
+        "input_value_type": rec["values"]["value_type"], "baseline": rec["values"]["baseline"],
+        "network_format": prov["format"], "network_input_sha256": prov["input_sha256"],
+        "network_edges_sha256": prov["edges_sha256"], "network_edges_file": prov["edges_file"], "network_licences": "; ".join(lic["licences"]),
+        "network_non_commercial": lic["non_commercial"], "network_no_redistribution": lic["no_redistribution"],
+        "kinase_data_fallback": rec["kinase_data"]["fallback"],
+        "kinases_without_data": "; ".join(k["kinase"] for k in rec["kinase_data"]["kinases_without_data"]) or "none",
+        "sites_that_lost_a_kinase": len(rec["kinase_data"]["conditional_sites"]),
+        "conditional_weights": rec["kinase_data"]["conditional_weights"],
+        "score_used_as_weight": False, "alpha_sign": WEIGHT_SIGNS["alpha"], "beta_sign": WEIGHT_SIGNS["beta"],
+        "alpha_prior": "none" if prior is None else f"ptmlink probability, strength {prior.strength:g}",
+    }
+    if prior is not None:
+        rows["alpha_prior_licences"] = "; ".join(prior.record["licences"]["licences"])
+    return pd.DataFrame({"key": list(rows), "value": list(rows.values())})
+
+
+_STUDY_DECIDES = ("input1", "input2", "ids", "network", "time_unit", "value_type", "baseline")
+
+
+def _study_settings(folder, config, settings: dict) -> tuple[dict, Path | None]:
+    """The fit settings of a study run and the file they were read from.
+
+    ``config`` if given, else the study's own ``kinopt.toml`` if there is one, else no file; then ``settings``. Both
+    files hold a ``[kinopt]`` table. The study's ``config.toml`` is PhosKinTime's and is never used.
+    """
+    import tomllib
+    from kinopt.inputs.study import SETTINGS_FILE
+    fixed = sorted(set(_STUDY_DECIDES) & set(settings))
+    if fixed:
+        raise TypeError(f"the study folder decides {', '.join(fixed)}")
+    if config is None:
+        root = Path(folder).expanduser().resolve()
+        config = (root.parent if root.is_file() else root) / SETTINGS_FILE
+        if not config.is_file():
+            return settings, None
+        try:
+            raw = tomllib.loads(config.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+            raise InputError(f"study: cannot read {config}: {exc}") from None
+        table = raw.get("kinopt")
+        if set(raw) != {"kinopt"} or not isinstance(table, dict):
+            raise InputError(f"study: {config} holds one table, [kinopt], with fit settings; found "
+                             f"{', '.join(sorted(raw)) or 'nothing'}")
+        known = {f.name for f in dataclasses.fields(RunConfig)} - {*_STUDY_DECIDES, "results_dir"}
+        wrong = sorted(set(table) - known)
+        if wrong:
+            raise InputError(f"study: {config}: {', '.join(wrong)} cannot be set here (the study folder decides the inputs; "
+                             "other names are not KinOpt settings)")
+    # The inputs named here are replaced by the study's; only the other settings are kept.
+    c = load_config(config, time_unit="min", value_type="linear_fc", baseline=None)
+    keep = {f.name: getattr(c, f.name) for f in dataclasses.fields(RunConfig) if f.name not in (*_STUDY_DECIDES, "results_dir")}
+    # load_config keeps the values of old configs without these keys; a study has no old behaviour to keep.
+    named = tomllib.loads(Path(config).read_text(encoding="utf-8")).get("kinopt") or {}
+    named = {**named, **(named.get("modes") or {}).get("local", {})}
+    for f in dataclasses.fields(RunConfig):
+        if f.name in ("n_starts", "jitter_scale") and f.name not in named:
+            keep[f.name] = f.default
+    return {**keep, **_fallback_settings(settings)}, Path(config).resolve()
+
+
+def run_study(folder, condition=None, results_dir=None, config=None, progress=None, quiet=False, **settings) -> RunResult:
+    """Run the fit on a PhosKinTime study folder (see `kinopt.inputs.read_study`).
+
+    The study's own files are only read. The tables made from them are written to ``<results_dir>/study/`` and fitted
+    by `run`, so the results and the bundle are those of any other run; ``run_config.json`` also has ``study``.
+
+    Args:
+        folder (str | Path): The study folder.
+        condition (str | None): The condition to fit; needed when the data have several.
+        results_dir (str | Path | None): Output folder (default ``<study>/results_kinopt``).
+        config (str | Path | None): A KinOpt config.toml for the fit settings; its inputs and results folder are not
+            used. None: the study's ``kinopt.toml`` if it has one, else the defaults of `RunConfig`.
+        progress, quiet: As for `run`.
+        **settings: Fit settings, by `RunConfig` field name.
+
+    Returns:
+        RunResult: Summary of the run.
+
+    Raises:
+        InputError: The study cannot be read, or its data cannot be fitted.
+        TypeError: A setting that the study decides, or an unknown one.
+    """
+    from kinopt.inputs.study import RESULTS_FOLDER, read_study, write_study_inputs
+    settings, source = _study_settings(folder, config, settings)
+    study = read_study(folder, condition)
+    study.record["settings_file"] = None if source is None else str(source)
+    out = Path(results_dir) if results_dir is not None else study.folder / RESULTS_FOLDER
+    return run(RunConfig(results_dir=out, **write_study_inputs(study, out / "study"), **settings), progress, quiet,
+               study=study.record)
+
+
+def validate_study(folder, condition=None, config=None) -> ValidationReport:
+    """`validate_config` for a study folder; nothing is written.
+
+    Args:
+        folder (str | Path): The study folder.
+        condition (str | None): The condition to fit.
+        config (str | Path | None): As for `run_study`.
+
+    Returns:
+        ValidationReport: Checks, coverage and the sites a run would skip.
+    """
+    from kinopt.inputs import read_study
+    try:
+        settings, _ = _study_settings(folder, config, {})
+        study = read_study(folder, condition)
+    except InputError as exc:
+        rows = [{"check": "study readable", "status": "error", "count": 1, "detail": str(exc)}]
+        return ValidationReport(pd.DataFrame(rows), {}, pd.DataFrame(columns=["GeneID", "Psite", "reason"]))
+    report = validate_inputs(study.input1, study.network, study.ids, "min", "linear_fc", None, settings.get("time_points"),
+                             kinase_data_fallback=settings.get("kinase_data_fallback"))
+    lost = [s for v in study.record["layers"].values() for s in v["series_without_baseline"]]
+    rows = [{"check": "study readable", "status": "ok", "count": 0, "detail": f"condition {study.record['condition']}"},
+            {"check": "study series without a baseline value", "status": "warning" if lost else "ok", "count": len(lost),
+             "detail": ", ".join(lost[:10])}]
+    report.checks = pd.concat([pd.DataFrame(rows), report.checks], ignore_index=True)
+    return report
+
+
+def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     """Run the fit with a RunConfig and write the results to ``config.results_dir``.
 
     Writes the same outputs as the command line: the workbook (sheets Alpha Values, Beta Values, Summary,
-    Observed, Estimated, Residuals, KKT, KKT Multipliers and Prediction Check), the multistart summary and
+    Observed, Estimated, Residuals, KKT, KKT Multipliers, Prediction Check,
+    Dropped Kinase Edges and Metadata), the multistart summary and
     parameters, the constraint checks, and, if enabled, the plots, the fit analysis and the HTML report; plus
     ``run_config.json`` (the resolved configuration, seeds, versions and input sha256s). A site whose fitted
     prediction is negative at any time point is flagged in "Prediction Check" and in a warning.
@@ -380,6 +641,7 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         progress (callable | None): Called as ``progress(done, total, outcome)`` each time a start finishes.
         quiet (bool): Show only warnings and errors on the console (and no report tables); the log file in
             ``<results_dir>/logs`` is complete either way.
+        study (dict | None): The record of the study folder the inputs were made from (set by `run_study`).
 
     Returns:
         RunResult: Summary of the run.
@@ -392,12 +654,14 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     from kinopt.local.opt.optrun import multistart_run_optimization
     from kinopt.local.optcon import (build_K_data, build_P_initial, build_constraints, compute_time_weights,
                                      convert_to_sparse, init_parameters, precompute_mappings)
+    from kinopt.inputs import read_alpha_prior, site_id
+    from kinopt.local.objfn.minfn import alpha_prior_penalty, weighted_loss_sums
     from kinopt.local.optcon.construct import check_kinases
     from kinopt.local.utils.iodata import (copy_workbook_to_ode_data_dir, create_report, load_and_scale_data,
                                            organize_output_files)
     from kinopt.local.utils.params import compute_metrics, extract_parameters, prediction_check
     from kinopt.optimality.checks import post_optimization_results
-    from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics
+    from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics, kkt_verdict
 
     c = config
     out_dir = Path(c.results_dir)
@@ -409,12 +673,30 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     logger = setup_logger(log_dir=log_dir)
     logger.info('[Local Optimization] Started - Kinase Phosphorylation Time Series')
 
-    check_kinases(c.input1, c.input2)
+    inputs_used = _input_files(c)  # hashed before reading: the record names the bytes the run started from
+    prepared = prepare_inputs(c.input1, c.network, c.ids, c.time_unit, c.value_type, c.baseline, c.time_points,
+                              kinase_data_fallback=c.kinase_data_fallback)
+    if prepared.interactions.empty:
+        gone = f" of a kinase with data; without data: {', '.join(prepared.missing_kinases)}" if prepared.missing_kinases else ""
+        raise InputError(f"no site of input1 has a phosphorylation edge in the network{gone}")
+    if prepared.missing_kinases and c.kinase_data_fallback == "error":
+        raise InputError(f"kinases without any input1 series: {', '.join(prepared.missing_kinases)}; add their series, or "
+                         "set kinase_data_fallback to drop (only these kinases) or drop_sites (their sites)")
+    c = c.replace(time_points=prepared.time_points)  # the resolved configuration has the times, in minutes
+    genes = prepared.genes
+    _log_inputs(prepared, logger)
+    for layer in (study or {}).get("layers", {}).values():
+        for s in layer["series_without_baseline"]:
+            logger.warning(f"Study sheet {layer['sheet']!r}: {s} has no value at the baseline; left out")
+    check_kinases(prepared.series, prepared.interactions)
     seg = c.segment_points if c.scaling_method == "segmented" else None
-    full_df, interact_df, _ = load_and_scale_data(c.estimate_missing_kinases, c.scaling_method, c.split_point, seg,
-                                                  input1=c.input1, input2=c.input2)
+    full_df, interact_df, _ = load_and_scale_data(c.scaling_method, c.split_point, seg, prepared)
+    # The series the model used: the readouts and the bundle are computed from this file.
+    full_df.to_csv(out_dir / FITTED_SERIES, index=False)
+    prepared.excluded_edges.to_csv(out_dir / "network_edges_not_fitted.csv", index=False)
     P_initial, P_array = build_P_initial(full_df, interact_df)
-    K_index, K_array, _ = build_K_data(full_df, interact_df, c.estimate_missing_kinases)
+    control_protein = _control_protein(c.control_protein, {g for g, _ in P_initial}, genes)
+    K_index, K_array, _ = build_K_data(full_df, interact_df, c.kinase_data_fallback == "error")
     _, K_data, K_indices, K_indptr = convert_to_sparse(K_array)
     (unique_kinases, gene_kinase_counts, gene_alpha_starts, gene_kinase_idx, total_alpha,
      kinase_beta_counts, kinase_beta_starts) = precompute_mappings(P_initial, K_index)
@@ -422,20 +704,37 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
                                              seed=c.start_seed)
     logger.info(f"Starting values seeded with start_seed={c.start_seed}")
     t_max, P_init_dense, time_weights = compute_time_weights(P_array, c.loss_type)
+    scale = 1.0  # from the loss as fitted to its version 2
+    if c.loss_type == "weighted":
+        try:
+            total, explained = weighted_loss_sums(P_init_dense, time_weights)
+        except ValueError as exc:
+            raise InputError(str(exc)) from None
+        scale = total / explained if c.loss_version == 1 else 1.0
+    if c.loss_version == 1:
+        logger.warning("loss_version = 1: the loss of KinOpt 0.10.0 and 0.11.0, only to reproduce an old run; it can stop "
+                       "far from the best fit (KNOWN_ISSUES.md, KO1)")
     constraints = build_constraints(c.method, gene_kinase_counts, unique_kinases, total_alpha, kinase_beta_counts,
                                     len(params_initial))
+    prior = None
+    if c.alpha_prior is not None:
+        prior = read_alpha_prior(c.alpha_prior, c.alpha_prior_strength, {k: v["Kinases"] for k, v in P_initial.items()})
+        logger.info(f"Prior on alpha from ptmlink: {prior.record['sites_with_prior']} of {prior.record['sites']} sites, "
+                    f"strength {prior.strength:g}; licence {', '.join(prior.record['licences']['licences'])}")
+    prior_args = {} if prior is None else {"alpha_prior": prior.mean, "alpha_prior_strength": prior.strength}
     obj_fun = partial(objective_wrapper, P_init_dense=P_init_dense, t_max=t_max, gene_alpha_starts=gene_alpha_starts,
                       gene_kinase_counts=gene_kinase_counts, gene_kinase_idx=gene_kinase_idx,
                       total_alpha=total_alpha, kinase_beta_starts=kinase_beta_starts,
                       kinase_beta_counts=kinase_beta_counts, K_data=K_data, K_indices=K_indices, K_indptr=K_indptr,
                       time_weights=time_weights, loss_type=c.loss_type,
-                      prediction_transform=c.prediction_transform)
+                      prediction_transform=c.prediction_transform, loss_version=c.loss_version, **prior_args)
 
     result, x, outcomes = multistart_run_optimization(
         obj_fun=obj_fun, params_initial=params_initial, opt_method=c.method, bounds=bounds,
         constraints=constraints, n_starts=c.n_starts, n_jobs=c.n_jobs, base_seed=c.base_seed,
         init_strategy=c.init_strategy, jitter_scale=c.jitter_scale, prefer_feasible=True, logger=logger,
-        progress=progress)
+        progress=progress, stiff=c.loss_type == "weighted" and c.loss_version == 2,
+        legacy_scale=scale if c.loss_version == 1 else None)
 
     export_outcomes_to_csv(outcomes, out_dir / "multistart_summary.csv")
     export_params_npz(outcomes, out_dir / "multistart_params.npz")
@@ -459,9 +758,13 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     pred_check = prediction_check(list(P_initial), raw, logger=logger)
     output_results(P_initial, P_init_dense, P_est, residuals, alpha_values, beta_values, result, mse, rmse, mae,
                    mape, r2, loss_type=c.loss_type, out_file=workbook, out_dir=out_dir,
-                   time_points=np.asarray(c.time_points), plots=c.plots,
+                   time_points=np.asarray(c.time_points), plots=c.plots, genes=genes,
+                   conditional=prepared.conditional_sites,
                    summary_extra={"Prediction transform": c.prediction_transform, "Method": c.method,
-                                  "Sites with a negative prediction": int(pred_check["negative"].sum())})
+                                  "Loss version": c.loss_version,
+                                  "Sites with a negative prediction": int(pred_check["negative"].sum()),
+                                  **({} if prior is None else {"Alpha prior penalty (in the objective)": float(
+                                      alpha_prior_penalty(x, prior.mean, prior.strength, len(P_initial)))})})
 
     # KKT diagnostics of the selected solution (multipliers from SLSQP when it reports them).
     labels = extract_parameters(P_initial, gene_kinase_counts, total_alpha, unique_kinases, K_index,
@@ -477,15 +780,19 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
     grad = np.asarray(jax.grad(obj_fun)(jax.numpy.asarray(x)))
     lower = np.array([lo for lo, _ in bounds], dtype=float)
     upper = np.array([hi for _, hi in bounds], dtype=float)
-    kkt = kkt_diagnostics(grad, x, A, b, lower, upper, solver_multipliers=getattr(result, "multipliers", None),
-                          eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
+    kkt = kkt_verdict(grad, x, A, b, lower, upper, getattr(result, "multipliers", None), scale,
+                      eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
     # Cross-check with multipliers estimated by least squares from the same gradient (run_config.json and log).
-    kkt_est = kkt_diagnostics(grad, x, A, b, lower, upper, solver_multipliers=None,
+    kkt_est = kkt_diagnostics(grad * scale, x, A, b, lower, upper, solver_multipliers=None,
                               eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
     with pd.ExcelWriter(workbook, engine="openpyxl", mode="a") as writer:
         kkt.conditions.assign(source=kkt.source).to_excel(writer, sheet_name="KKT", index=False)
         kkt.multipliers.to_excel(writer, sheet_name="KKT Multipliers", index=False)
+        pred_check["Site ID"] = [site_id(g, p) for g, p in P_initial]
+        pred_check["Gene Symbol"] = [genes.get(g) for g, _ in P_initial]
         pred_check.to_excel(writer, sheet_name="Prediction Check", index=False)
+        _dropped_sheet(prepared).to_excel(writer, sheet_name="Dropped Kinase Edges", index=False)
+        _metadata_sheet(prepared, prior).to_excel(writer, sheet_name="Metadata", index=False)
     for report in (kkt, kkt_est):
         logger.info("KKT diagnostics (" + report.source + " multipliers): " + "; ".join(
             f"{r.condition} {r.residual:.3g} ({'pass' if r.passed else 'fail'})"
@@ -509,13 +816,19 @@ def run(config: RunConfig, progress=None, quiet=False) -> RunResult:
         "config": c.to_dict(),
         "seeds": [int(o.seed) for o in outcomes],
         "selected_start": int(best.start_id),
-        "inputs": [{"name": n, "path": str(p), "sha256": _sha256(p), "bytes": Path(p).stat().st_size}
-                   for n, p in (("input1", c.input1), ("input2", c.input2))],
+        "inputs": inputs_used,
+        **prepared.record,
+        **({} if study is None else {"study": study}),
+        "genes": {a: genes[a] for a in sorted({*prepared.series["GeneID"], *prepared.dropped_edges["kinase"]}) if a in genes},
+        "loss": loss_record(c.loss_type, c.loss_version),
+        "control_protein": control_protein,
+        "weight_signs": WEIGHT_SIGNS,
+        "alpha_prior": None if prior is None else {**prior.record, "means": [None if m != m else m for m in prior.mean.tolist()]},
         "negative_predictions": {"sites": int(pred_check["negative"].sum()),
                                  "time_points": int(pred_check["negative_points"].sum())},
         "kkt": {"source": kkt.source, "passed": kkt.passed,
                 "conditions": kkt.conditions.to_dict(orient="records"),
-                "gradient_inf_norm": float(np.max(np.abs(grad))),
+                "gradient_inf_norm": float(np.max(np.abs(grad))) * scale,
                 "estimated_multipliers": {"source": kkt_est.source, "passed": kkt_est.passed,
                                           "conditions": kkt_est.conditions.to_dict(orient="records")}},
     }

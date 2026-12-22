@@ -6,7 +6,8 @@ The `kinopt` package contains the kinase-phosphorylation optimization workflow.
 
 ## Model
 
-For each phosphosite *i* in `input2`, with kinases *k* listed for it:
+For each phosphosite *i* with a series in `input1` and at least one `enzyme->site` edge of sign +1 in the network, with
+the kinases *k* of those edges:
 
 $$
 \hat P_i(t) = \phi\Big(\sum_{k} \alpha_{ik}\, a_k(t)\Big), \qquad
@@ -20,6 +21,9 @@ $\max(0, x)$ (`clip`, the default up to 0.10.0) or $\log(1 + e^x)$ (`softplus`).
   β of a kinase's own sites carry the effect of its (auto)phosphorylation on its activity $a_k$.
 - Constraints: $0 \le \alpha_{ik} \le 1$ with $\sum_k \alpha_{ik} = 1$ for every site; $\beta_{kj}$ between
   `lower_bound` and `upper_bound` with $\sum_j \beta_{kj} = 1$ for every kinase.
+- **Signs.** α is never negative. A negative β is kept in every output: the component counts against the kinase's
+  activity (it falls when the activity rises). It is a fitted coefficient, not evidence of inhibition. Network scores are
+  recorded, never used as weights.
 - The objective is the loss between the observed site series and $\hat P_i(t)$ (see [Metrics](../metrics.md)).
 - Why `none` is the default ([issue #4](https://github.com/bibymaths/KinOpt/issues/4)): with `clip`, a site whose
   summed prediction is below zero has a zero gradient, which can stop the multistart short of the best fit. On the
@@ -29,7 +33,7 @@ $\max(0, x)$ (`clip`, the default up to 0.10.0) or $\log(1 + e^x)$ (`softplus`).
   negative at any time point (a warning, the sheet "Prediction Check" and the bundle table `prediction_check`).
 
 Each kinase's rows and its β use one ordering (sorted kinase names). Releases before 0.10.0 laid the rows out in
-the order kinases first appear in `input2` and so applied β to other kinases' series (defect K1, fixed in 0.10.0).
+the order kinases first appeared in the old `input2` file and so applied β to other kinases' series (defect K1, fixed in 0.10.0).
 
 ---
 
@@ -84,7 +88,7 @@ than `ftol = 1e-12` (`SLSQP_FTOL`). Each start is then checked:
 - **converged**: SLSQP reports success;
 - **feasible**: every residual of Σα = 1 and Σβ = 1 and every bound violation is at most 1e-10;
 - **KKT**: the first-order optimality conditions hold (`kinopt.optimality.kkt_diagnostics`, with SLSQP's own
-  multipliers): stationarity at most 1e-5, primal and dual feasibility at most 1e-10, complementary slackness at
+  multipliers, or with estimated ones if only those satisfy the conditions): stationarity at most 1e-5, primal and dual feasibility at most 1e-10, complementary slackness at
   most 1e-8.
 
 A start that passes all three is *accepted*; the selected start is the accepted start with the lowest objective
@@ -100,8 +104,9 @@ of 0.10.0 (finite-difference gradients, SciPy's default `ftol = 1e-6`) stopped a
 without depending on rounding noise. It is also the tolerance of the sibling package TFOpt. The constraint
 tolerance 1e-10 is the one of `kinopt.optimality.checks`; SLSQP keeps the constraints to about 1e-15.
 
-Inputs that cannot be mapped stop the run with an error: a site in `input2` without an `input1` row, a site listed
-twice in `input2`, or a kinase without any `input1` series.
+Entities without a canonical id, network sites without an `input1` row and phosphatase edges are listed and not fitted. A
+kinase without any `input1` series is dropped and reported, and the other weights of its sites are flagged as conditional
+(`kinase_data_fallback`, see [Inputs](../inputs.md#kinases-without-data)).
 
 Run it with:
 

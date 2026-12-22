@@ -20,6 +20,7 @@ Documentation: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0<
 nav = [
   { "Home" = "index.md" },
   { "Command line" = "Documentation/cli.md" },
+  { "Inputs" = "Documentation/inputs.md" },
   { "The KinOpt app" = "Documentation/app.md" },
   { "Run bundle" = "Documentation/bundle.md" },
   { "Tutorials" = [
@@ -48,6 +49,7 @@ nav = [
     { "Plotting" = "Documentation/plotting/README.md" },
     { "Testing" = "Documentation/testing.md" },
     { "Metrics & Distance Measures" = "Documentation/metrics.md" },
+    { "Proposal: kinopt-vis and bundle 1.1" = "Documentation/proposals/kinopt_vis_bundle_1_1.md" },
   ] },
 ]
 extra_css = [

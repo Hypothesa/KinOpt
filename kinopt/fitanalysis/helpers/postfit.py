@@ -2,8 +2,8 @@
 
 The functions take DataFrames read from the results workbook (sheets 'Alpha Values', 'Beta Values',
 'Estimated', 'Observed', 'Residuals') and save figures to `OUT_DIR`; `create_sankey_from_network` and
-`important_connections` write to the directory passed to them. Time-point columns are expected to be named
-`x1` to `x14`. Importing the module sets the non-interactive Matplotlib backend 'Agg'.
+`important_connections` write to the directory passed to them. Time columns are named by their time in
+minutes. Importing the module sets the non-interactive Matplotlib backend 'Agg'.
 """
 import numpy as np
 import pandas as pd
@@ -20,6 +20,7 @@ from sklearn.manifold import TSNE
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from kinopt.local.config import constants
+from kinopt.local.utils.timecols import time_columns
 
 matplotlib.use('Agg')
 
@@ -36,19 +37,21 @@ def goodnessoffit(estimated, observed, out_dir=None):
       averaged per gene and sorted.
 
     Args:
-        estimated (DataFrame): 'Estimated' sheet with columns 'Gene', 'Psite' and 'x1' to 'x14'.
-        observed (DataFrame): 'Observed' sheet with columns 'GeneID', 'Psite' and 'x1' to 'x14'.
+        estimated (DataFrame): 'Estimated' sheet with columns 'Gene', 'Psite' and the time columns (minutes).
+        observed (DataFrame): 'Observed' sheet with columns 'GeneID', 'Psite' and the time columns (minutes).
         out_dir (str | Path | None): Folder for the output files; defaults to ``OUT_DIR`` from config.toml.
     """
     out_dir = constants.OUT_DIR if out_dir is None else out_dir
     merged_data = estimated.rename(columns={"Gene": "GeneID"}).merge(observed, on=['GeneID', 'Psite'],
                                                                      suffixes=('_est', '_obs'))
-    merged_data['Observed_Mean'] = merged_data.loc[:, 'x1_obs':'x14_obs'].mean(axis=1)
-    merged_data['Estimated_Mean'] = merged_data.loc[:, 'x1_est':'x14_est'].mean(axis=1)
-    min_val = min(merged_data.loc[:, 'x1_obs':'x14_obs'].values.min(),
-                  merged_data.loc[:, 'x1_est':'x14_est'].values.min())
-    max_val = max(merged_data.loc[:, 'x1_obs':'x14_obs'].values.max(),
-                  merged_data.loc[:, 'x1_est':'x14_est'].values.max())
+    times = time_columns(observed.columns, what="Observed")
+    obs_cols, est_cols = [f"{t}_obs" for t in times], [f"{t}_est" for t in times]
+    merged_data['Observed_Mean'] = merged_data[obs_cols].mean(axis=1)
+    merged_data['Estimated_Mean'] = merged_data[est_cols].mean(axis=1)
+    min_val = min(merged_data[obs_cols].values.min(),
+                  merged_data[est_cols].values.min())
+    max_val = max(merged_data[obs_cols].values.max(),
+                  merged_data[est_cols].values.max())
     colors = cm.tab20(range(len(merged_data)))
 
     ci_color_95 = 'red'
@@ -63,7 +66,7 @@ def goodnessoffit(estimated, observed, out_dir=None):
     gene_color_map = {gene: palette[i % len(palette)] for i, gene in enumerate(unique_genes_list)}
 
     # Band width from the spread of all observed values, not from the residuals.
-    overall_std = merged_data.loc[:, 'x1_obs':'x14_obs'].values.std()
+    overall_std = merged_data[obs_cols].values.std()
 
     # Normal quantiles for two-sided 95% and 99%.
     ci_offset_95 = 1.96 * overall_std
@@ -75,8 +78,8 @@ def goodnessoffit(estimated, observed, out_dir=None):
     text_annotations = []  # Never filled, so adjust_text below moves nothing.
     for i, (gene, psite, obs_vals, est_vals) in enumerate(zip(merged_data['GeneID'],
                                                               merged_data['Psite'],
-                                                              merged_data.loc[:, 'x1_obs':'x14_obs'].values,
-                                                              merged_data.loc[:, 'x1_est':'x14_est'].values)):
+                                                              merged_data[obs_cols].values,
+                                                              merged_data[est_cols].values)):
         sorted_indices = np.argsort(obs_vals)
         obs_vals_sorted = obs_vals[sorted_indices]
         est_vals_sorted = est_vals[sorted_indices]
@@ -106,18 +109,14 @@ def goodnessoffit(estimated, observed, out_dir=None):
              linewidth=1)
 
     # Pad the axis limits by 10% of the data range on each side.
-    x_min = merged_data.loc[:, 'x1_obs':'x14_obs'].values.min() - 0.1 * (
-            merged_data.loc[:, 'x1_obs':'x14_obs'].values.max() - merged_data.loc[:,
-    'x1_obs':'x14_obs'].values.min())
-    x_max = merged_data.loc[:, 'x1_obs':'x14_obs'].values.max() + 0.1 * (
-            merged_data.loc[:, 'x1_obs':'x14_obs'].values.max() - merged_data.loc[:,
-    'x1_obs':'x14_obs'].values.min())
-    y_min = merged_data.loc[:, 'x1_est':'x14_est'].values.min() - 0.1 * (
-            merged_data.loc[:, 'x1_est':'x14_est'].values.max() - merged_data.loc[:,
-    'x1_est':'x14_est'].values.min())
-    y_max = merged_data.loc[:, 'x1_est':'x14_est'].values.max() + 0.1 * (
-            merged_data.loc[:, 'x1_est':'x14_est'].values.max() - merged_data.loc[:,
-    'x1_est':'x14_est'].values.min())
+    x_min = merged_data[obs_cols].values.min() - 0.1 * (
+            merged_data[obs_cols].values.max() - merged_data[obs_cols].values.min())
+    x_max = merged_data[obs_cols].values.max() + 0.1 * (
+            merged_data[obs_cols].values.max() - merged_data[obs_cols].values.min())
+    y_min = merged_data[est_cols].values.min() - 0.1 * (
+            merged_data[est_cols].values.max() - merged_data[est_cols].values.min())
+    y_max = merged_data[est_cols].values.max() + 0.1 * (
+            merged_data[est_cols].values.max() - merged_data[est_cols].values.min())
     plt.xlim(x_min, x_max)
     plt.ylim(y_min, y_max)
 
@@ -131,9 +130,9 @@ def goodnessoffit(estimated, observed, out_dir=None):
     plt.close()
 
     # KL divergence: scale each site's series to sum to 1; entropy(p, q) gives KL(p || q).
-    normalized_obs = merged_data.loc[:, 'x1_obs':'x14_obs'].div(merged_data.loc[:, 'x1_obs':'x14_obs'].sum(axis=1),
+    normalized_obs = merged_data[obs_cols].div(merged_data[obs_cols].sum(axis=1),
                                                                 axis=0)
-    normalized_est = merged_data.loc[:, 'x1_est':'x14_est'].div(merged_data.loc[:, 'x1_est':'x14_est'].sum(axis=1),
+    normalized_est = merged_data[est_cols].div(merged_data[est_cols].sum(axis=1),
                                                                 axis=0)
     kl_divergence = normalized_obs.apply(lambda row: entropy(row, normalized_est.loc[row.name]), axis=1)
 
@@ -293,7 +292,8 @@ def perform_tsne(scaled_data, df):
     """Embed the scaled parameter values in one dimension with t-SNE.
 
     Uses scikit-learn `TSNE` with one component, perplexity 30 (at most the number of rows minus one, which
-    t-SNE requires for small problems), 1000 iterations and `random_state=42`.
+    t-SNE requires for small problems), 1000 iterations and `random_state=42`. Values that are all equal are
+    placed at 0.
 
     Args:
         scaled_data (ndarray): Standardized 'Value' column of `df`, shape (n, 1).
@@ -304,8 +304,11 @@ def perform_tsne(scaled_data, df):
         DataFrame: Columns 'Parameter', 'tSNE', 'Type' and 'Gene_Psite' (as in `perform_pca`), sorted by
         'Gene_Psite' then 'Type'.
     """
-    tsne = TSNE(n_components=1, perplexity=min(30, len(scaled_data) - 1), max_iter=1000, random_state=42)
-    tsne_result = tsne.fit_transform(scaled_data)
+    if np.ptp(scaled_data) == 0:  # one value, or all equal: nothing to embed, and scikit-learn crashes on it
+        tsne_result = np.zeros((len(scaled_data), 1))
+    else:
+        tsne = TSNE(n_components=1, perplexity=min(30, len(scaled_data) - 1), max_iter=1000, random_state=42)
+        tsne_result = tsne.fit_transform(scaled_data)
 
     tsne_df = pd.DataFrame(tsne_result, columns=['tSNE'])
     tsne_result_df = pd.concat([df[['Parameter']], tsne_df], axis=1)
@@ -330,14 +333,12 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
     - `error_trends.png`: mean absolute residual per time point, 3 highest and 3 lowest marked.
     - `residual_profiles.png`: summed residuals per gene, sorted, top 5 and bottom 5 coloured.
 
-    Columns 'x1' to 'x14' of `residuals_df` are renamed to '1' to '14' in place.
-
     Args:
         df (DataFrame): Output of `reshape_alpha_beta`.
         scaled_data (ndarray): Unused.
         alpha_values (DataFrame): 'Alpha Values' sheet with columns 'Gene' and 'Alpha'.
         beta_values (DataFrame): 'Beta Values' sheet with columns 'Kinase' and 'Beta'.
-        residuals_df (DataFrame): 'Residuals' sheet with column 'Gene' and time-point columns 'x1' to 'x14'.
+        residuals_df (DataFrame): 'Residuals' sheet with column 'Gene' and the time columns (minutes).
         out_dir (str | Path | None): Folder for the output files; defaults to ``OUT_DIR`` from config.toml.
     """
     out_dir = constants.OUT_DIR if out_dir is None else out_dir
@@ -396,13 +397,11 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
     plt.savefig(f'{out_dir}/violin_parameters.png', format='png', dpi=300)
     plt.close()
 
-    # Rename time-point columns x1..x14 to '1'..'14'; this modifies the caller's DataFrame.
-    column_mapping = {f"x{i}": str(i) for i in range(1, 15)}
-    residuals_df.rename(columns=column_mapping, inplace=True)
+    time_cols = time_columns(residuals_df.columns, what="Residuals")
+    residuals_df = residuals_df.rename(columns={c: str(c) for c in time_cols})  # category axes, not numbers
+    time_cols = [str(c) for c in time_cols]
 
-    time_columns = [str(i) for i in range(1, 15)]
-
-    heatmap_data = residuals_df.set_index('Gene')[time_columns]
+    heatmap_data = residuals_df.set_index('Gene')[time_cols]
 
     # Heatmap of residuals, gene by time point.
     plt.figure(figsize=(8, 8))
@@ -413,14 +412,14 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
         cbar_kws={'label': 'Magnitude'}
     )
     plt.title("")
-    plt.xlabel("Time")
+    plt.xlabel("Time (min)")
     plt.ylabel("Group")
     plt.tight_layout()
     plt.savefig(f'{out_dir}/time_residuals.png', format='png', dpi=300)
     plt.close()
 
     # Variance of residuals across genes, per time point.
-    time_point_variance = residuals_df.set_index('Gene')[time_columns].var(axis=0)
+    time_point_variance = residuals_df.set_index('Gene')[time_cols].var(axis=0)
 
     top_5_variances = time_point_variance.nlargest(5)
 
@@ -430,7 +429,7 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
         bars[time_point_variance.index.get_loc(time_point)].set_color('coral')
 
     plt.title("")
-    plt.xlabel("Time")
+    plt.xlabel("Time (min)")
     plt.ylabel(r"$\mathrm{Var}(\text{residuals})$")
     plt.xticks(rotation=45)
 
@@ -443,7 +442,7 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
     plt.close()
 
     # Mean absolute residual across genes, per time point.
-    mean_absolute_error = residuals_df[time_columns].abs().mean(axis=0)
+    mean_absolute_error = residuals_df[time_cols].abs().mean(axis=0)
 
     top_3_highest_mae = mean_absolute_error.nlargest(3)
     top_3_lowest_mae = mean_absolute_error.nsmallest(3)
@@ -458,7 +457,7 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
         plt.scatter(mean_absolute_error.index.get_loc(time_point), value, color='green', s=100, marker='v', zorder=5)
 
     plt.title("")
-    plt.xlabel("Time")
+    plt.xlabel("Time (min)")
     plt.ylabel("MAE")
     plt.grid(True)
     plt.tight_layout()
@@ -466,7 +465,7 @@ def additional_plots(df, scaled_data, alpha_values, beta_values, residuals_df, o
     plt.close()
 
     # Signed residuals summed over time points, per gene.
-    residual_profiles = residuals_df.set_index('Gene')[time_columns].sum(axis=1)
+    residual_profiles = residuals_df.set_index('Gene')[time_cols].sum(axis=1)
 
     sorted_residual_profiles = residual_profiles.sort_values(ascending=False)
     top_5_residuals = sorted_residual_profiles.head(5)

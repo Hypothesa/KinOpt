@@ -14,6 +14,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 from kinopt.local.config import constants
+from kinopt.local.utils.timecols import time_columns
 from kinopt.local.config.logconf import LazyLogger
 
 logger = LazyLogger()
@@ -129,7 +130,7 @@ def process_excel_results(file_path=None, beta_bounds=None, tol=CONSTRAINT_TOL, 
 
     - computes |Σα − 1| per ('Gene', 'Psite') and |Σβ − 1| per 'Kinase'; residuals above `tol` are violations;
     - checks 0 <= α <= 1 and, if `beta_bounds` is given, `lower <= β <= upper`, each within `tol`;
-    - summarizes the residuals (observed minus estimated, time-point columns from the third column on) and their
+    - summarizes the residuals (observed minus estimated, time columns) and their
       gradient along time, and the observed values, and logs both as LaTeX tables;
     - lists the sites with an observed value >= `high_threshold` at any time point (each site once).
 
@@ -176,9 +177,8 @@ def process_excel_results(file_path=None, beta_bounds=None, tol=CONSTRAINT_TOL, 
                 bound_rows.append(("beta", f"{r.Kinase} {psite}", r.Beta, lower, upper))
     bound_violations = pd.DataFrame(bound_rows, columns=["parameter", "label", "value", "lower", "upper"])
 
-    # The first two columns are gene and phosphosite; the rest are time points.
-    observed_matrix = observed_values.iloc[:, 2:].values
-    estimated_matrix = estimated_values.iloc[:, 2:].values
+    observed_matrix = observed_values[time_columns(observed_values.columns, what="Observed")].values
+    estimated_matrix = estimated_values[time_columns(estimated_values.columns, what="Estimated")].values
     residuals = observed_matrix - estimated_matrix
     gradients = np.gradient(residuals, axis=1)
     residual_summary = {

@@ -14,7 +14,7 @@ Paths are relative to the folder of `config.toml` unless absolute.
 
 | Key | Default in `config.toml` | Description |
 |---|---|---|
-| `data_dir` | `data` | Folder with `input1` and `input2` |
+| `data_dir` | `data` | Folder with `input1`, `ids` and `network` |
 | `results_dir` | `results_test` | Output folder of a run (workbook, plots, report, multistart files) |
 | `logs_dir` | `results_test/logs` | Log files of tools that run outside a fit. Since 0.11.0 a run logs to `<results_dir>/logs`, so the log belongs to the run and goes into its bundle |
 | `ode_data_dir` | `data` | Target of the optional workbook copy (`--copy_to_ode_data_dir`) |
@@ -27,13 +27,21 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 
 | Key | Default | Description |
 |---|---|---|
-| `input1` | `input1.csv` | Time series: `GeneID`, `Psite` (empty for the protein row), `x1` … `x14` |
-| `input2` | `input2.csv` | Interactions: `GeneID`, `Psite`, `Kinase` (`{KIN1,KIN2}`) |
+| `input1` | `input1.csv` | Time series: the key column of `ids` and one column per time, named by the time ([Inputs](inputs.md)) |
+| `ids` | `ids.csv` | Canonical ids of input1's rows, from `ptmweave map --key` |
+| `network` | `network` | ptmweave network folder (`ptmweave-network/1`) |
+| `time_unit` | required | Unit of input1's time headers: `min`, `h` or `s` |
+| `value_type` | required | What input1's values are: `linear_fc`, `log2_fc`, `intensity` or `log2_intensity` |
+| `baseline` | — | Intensities only: the reference time in `time_unit`, or `"first"` |
+| `alpha_prior`, `alpha_prior_strength` | — | Opt-in [prior on α](inputs.md#optional-prior-on-alpha); set both or neither |
+| `control_protein` | — | Protein of the bundle table `control_dag` (its sites and their kinases): accession or gene symbol of a protein with a fitted site. Not set: the table is empty |
 | `out_file` | `kinopt_results.xlsx` | Results workbook name |
-| `time_points` | required (shipped: 14 points, 0–960) | Time of input1's columns `x1` … `x14` in minutes (plots, reports, analysis tables, run bundle). There is no default in the code: a configuration without `time_points` stops with an error |
+| `time_points` | — | Optional check: the times (minutes) input1 must have. The times come from input1's headers; there is no default grid |
 | `lower_bound`, `upper_bound` | -4.0, 4.0 | Bounds of β (α is always between 0 and 1) |
 | `loss_type` | `weighted` | `base`, `weighted`, `softl1`, `cauchy` or `arctan` (see [Metrics](metrics.md)) |
-| `estimate_missing_kinases` | `true` | Keep interactions whose kinase is missing from input1; with `false` they are dropped. A kinase without any input1 series stops the run with an error |
+| `loss_version` | 2 | Scale of the `weighted` loss. 1 only reproduces runs of 0.10.0 and 0.11.0 (see [Metrics](metrics.md#optimization-losses-loss_type)) |
+| `kinase_data_fallback` | `drop` | A kinase without any input1 series: `drop` (only that kinase; the site's other weights are flagged as conditional), `error` (the run stops) or `drop_sites` (its sites are dropped). See [Kinases without data](inputs.md#kinases-without-data) |
+| `estimate_missing_kinases` | — | Deprecated: `true` is `kinase_data_fallback = "error"`, `false` is `"drop_sites"` |
 | `scaling_method` | `none` | `none`, `min_max`, `log`, `temporal`, `segmented`, `slope` or `cumulative` |
 | `split_point` | 9 | Split for `temporal` scaling |
 | `segment_points` | `[0, 3, 6, 9, 14]` | Segments for `segmented` scaling |
@@ -59,7 +67,8 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 
 The approximate methods add a quadratic penalty (weight 1e4) for the sum-to-one constraints, so the sums are met only
 approximately (residuals of order 1e-6 have been observed) and the runs may stop at the iteration cap (200000) without
-converging. Use them for exploration, not for results.
+converging. Use them for exploration, not for results. With the `weighted` loss the penalty is raised (up to 1e8) until the sums hold.
+`projected-gradient` rarely converges fully with it; `lbfgsb` and `unconstrained` come close to `scipy-slsqp`, but need many iterations.
 
 ### Multistart
 
@@ -82,7 +91,9 @@ directory (in a clone, the repository's). `kinopt run` takes the same settings w
 | `--config PATH` | The config.toml to use (new in 0.11.0) |
 | `--lower_bound`, `--upper_bound` | Bounds of β |
 | `--loss_type` | Loss function |
-| `--estimate_missing_kinases yes/no` | See `estimate_missing_kinases` |
+| `--loss_version` | 2, or 1 to reproduce a run of 0.10.0 or 0.11.0 |
+| `--kinase_data_fallback` | `drop`, `error` or `drop_sites` |
+| `--estimate_missing_kinases yes/no` | Deprecated: `yes` is `error`, `no` is `drop_sites` |
 | `--scaling_method`, `--split_point`, `--segment_points` | Scaling of the time series |
 | `--method` | Any method in the table above (aliases: `l-bfgs-b`, `lbfgs-b`, `projected_gradient`, `nonnegative`, `lbfgs-unconstrained`). The same names are accepted in `config.toml`; any other name stops with an error |
 | `--prediction_transform` | `none` (default), `clip` or `softplus` |
