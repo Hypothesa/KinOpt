@@ -103,6 +103,8 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     if "network_provenance" not in run_config:
         raise ValueError(f"{results_dir} was written by KinOpt {run_config.get('kinopt_version')} without network "
                          "provenance; write its bundle with that version (contract 1.0)")
+    if "kinase_data" not in run_config:
+        raise ValueError(f"{results_dir} has no record of its kinases without data; run the fit again")
     cfg = run_config["config"]
     genes = run_config.get("genes") or {}
     workbook = _find(results_dir, cfg.get("out_file", "kinopt_results.xlsx"))
@@ -117,7 +119,8 @@ def build_tables(results_dir) -> tuple[dict, dict]:
 
     t = {}
     t["edge_weights"] = pd.DataFrame({"protein": alpha["Gene"], "psite": alpha["Psite"].map(_site),
-                                      "kinase": alpha["Kinase"], "alpha": alpha["Alpha"]})
+                                      "kinase": alpha["Kinase"], "alpha": alpha["Alpha"],
+                                      "conditional": alpha["Conditional"].astype(bool)})
     if run_config.get("alpha_prior"):
         t["edge_weights"]["alpha_prior"] = pd.Series(run_config["alpha_prior"]["means"], dtype="float64")
     t["regulator_weights"] = pd.DataFrame({"kinase": beta["Kinase"], "component": beta["Psite"].map(_site),
@@ -167,12 +170,18 @@ def build_tables(results_dir) -> tuple[dict, dict]:
     labels = ([("alpha", g, _site(p), k, None)
                for g, p, k in alpha[["Gene", "Psite", "Kinase"]].itertuples(index=False)]
               + [("beta", None, None, k, _site(p)) for k, p in beta[["Kinase", "Psite"]].itertuples(index=False)])
+    flags = [*t["edge_weights"]["conditional"].tolist(), *[None] * len(beta)]
     rows = []
     for sid, x in zip(start_ids, params):
-        for (kind, g, p, k, comp), v in zip(labels, x):
-            rows.append((int(sid), kind, g, p, k, comp, float(v)))
+        for (kind, g, p, k, comp), v, flag in zip(labels, x, flags):
+            rows.append((int(sid), kind, g, p, k, comp, float(v), flag))
     t["multistart_parameters"] = pd.DataFrame(rows, columns=["start", "parameter", "protein", "psite", "kinase",
-                                                             "component", "value"])
+                                                             "component", "value", "conditional"])
+    lost = sheets["Dropped Kinase Edges"]
+    t["dropped_kinase_edges"] = pd.DataFrame({
+        "kinase": lost["Kinase"], "protein": lost["Gene"], "psite": lost["Psite"].map(_site),
+        "kinase_has_data": lost["Kinase Has Data"].astype(bool), "site_fitted": lost["Site Fitted"].astype(bool),
+        "remaining_kinases": lost["Remaining Kinases"]})
 
     t["observed"] = _tidy_series(observed, tp)
     t["estimated"] = _tidy_series(estimated, tp)
@@ -357,13 +366,22 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
         inputs.append(entry)
     if closed:
         warnings.append({"code": "no_redistribution", "message": "the network's licences do not allow redistribution (or are "
-                         "unknown), and edge_weights lists the fitted edges: do not share this bundle"})
+                         "unknown), and edge_weights and dropped_kinase_edges list its edges: do not share this bundle"})
         missing.append({"item": "table excluded_edges", "reason": "the network may not be redistributed"})
     elif by_reference:
         missing.append({"item": "table excluded_edges", "reason": "the study stores its network by reference"})
     if prior is not None and prior["licences"].get("no_redistribution"):
         warnings.append({"code": "no_redistribution", "message": "the prior on alpha is derived from data that may not be "
                          "redistributed, and edge_weights lists its means: do not share this bundle"})
+    data = rc["kinase_data"]
+    if data["kinases_without_data"]:
+        warnings.append({"code": "kinases_without_data", "message":
+                         f"kinase_data_fallback = {data['fallback']}: {len(data['kinases_without_data'])} kinase(s) without data and "
+                         f"{len(data['dropped_edges'])} edge(s) dropped; {len(data['sites_without_kinase']) + len(data['sites_dropped'])} "
+                         "site(s) not fitted (dropped_kinase_edges)"})
+    if data["conditional_sites"]:
+        warnings.append({"code": "conditional_weights", "message":
+                         f"{len(data['conditional_sites'])} site(s) lost a kinase: " + data["conditional_weights"]})
     copied = {i["name"]: i["copied"] for i in inputs}
     for p in sorted(prov.rglob("*")):
         if p.is_file():
@@ -441,6 +459,7 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
         "values": rc["values"],
         "network_provenance": {**network, "storage": "copy" if copied.get("network_edges") else "reference",
                                "manifest": next((i.get("path") for i in inputs if i["name"] == "network_manifest"), None)},
+        "kinase_data": data,
         "weight_signs": rc["weight_signs"],
         "alpha_prior": None if prior is None else {k: v for k, v in prior.items() if k != "means"},
         "licences": _licences(network, prior),

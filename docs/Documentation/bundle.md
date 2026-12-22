@@ -67,6 +67,7 @@ zip).
 | `time` | object | `input_layout` (`named_times/1`), `time_unit`, `times` (as in input1), `times_min` |
 | `values` | object | `value_type`, `baseline`, `fitted_scale` (`linear_fc`), `series_without_baseline` |
 | `network_provenance` | object | `format`, `input_sha256` and `edges_sha256` (to compare with a study's network), `licences`, `sources` (per source: `score_kind`, version, licence, edges used and left out), `unmapped`, `edges_left_out` (count per reason), `score_used_as_weight` (`false`), `storage` (`copy` or `reference`), `manifest` |
+| `kinase_data` | object | [Kinases without data](inputs.md#kinases-without-data): `fallback` (`drop`, `error` or `drop_sites`), `has_data` (the rule KinOpt used), `kinases_without_data` (`kinase`, `gene`, `lost_sites`), `dropped_edges` (`source_id`, `target_id`), `conditional_sites` (`site_id`, `lost_kinases`, `remaining_kinases`), `sites_without_kinase` and `sites_dropped` (not fitted), `conditional_weights` (what the flag `conditional` on α means) |
 | `weight_signs` | object | what the sign of α and β means; negative β are kept |
 | `starts` | object | where every start is: `table`, `params`, `summary`, and the parameter `order` |
 | `alpha_prior` | object or null | the opt-in prior: `source`, `score_kind`, `strength`, hashes, `licences` |
@@ -77,8 +78,8 @@ zip).
 ## Schema 1.1
 
 1.1 adds to 1.0: canonical ids (`site_id`, `kinase_id`, `node_id`) and gene symbols (`gene`, `kinase_gene`, display only)
-in the tables, the table `excluded_edges`, `provenance/General/` and `provenance/network/`, and the manifest fields
-`identifiers`, `time`, `values`, `network_provenance`, `weight_signs`, `starts`, `alpha_prior` and `licences`. With the opt-in
+in the tables, the flag `conditional` on α, the tables `excluded_edges` and `dropped_kinase_edges`, `provenance/General/` and `provenance/network/`, and the manifest fields
+`identifiers`, `time`, `values`, `network_provenance`, `kinase_data`, `weight_signs`, `starts`, `alpha_prior` and `licences`. With the opt-in
 prior, `edge_weights` also has the nullable column `alpha_prior` (the prior mean). No table or column of 1.0 was removed. **The values of the key columns changed**: `protein` and `kinase` hold UniProt accessions
 (they held whatever input1 named, usually gene symbols), so show `gene` and `kinase_gene` to people.
 
@@ -142,6 +143,7 @@ Fitted kinase weights α: one row per (site, kinase) edge. α ∈ \[0, 1] and Σ
 | `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `kinase` | string | no |  |  |
 | `alpha` | float64 | no |  | α of the edge |
+| `conditional` | bool | no |  | true: the site lost a kinase without data, so its α are conditional on the drop (manifest kinase_data.conditional_weights) |
 | `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
 | `gene` | string | yes |  | gene symbol of the protein, for display only |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
@@ -227,6 +229,7 @@ Every start's α and β (long format).
 | `kinase` | string | no |  |  |
 | `component` | string | yes |  | β component; null for α and for a kinase's protein row |
 | `value` | float64 | no |  |  |
+| `conditional` | bool | yes |  | as in edge_weights; null for β |
 | `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
 | `gene` | string | yes |  | gene symbol of the protein, for display only |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
@@ -588,7 +591,7 @@ Discrete Fréchet distance between observed and estimated series per site.
 
 ### `tables/excluded_edges.parquet`
 
-The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), sign_unknown, not_phospho, site_not_measured or site_with_unmeasured_kinase. Absent when the network may not be redistributed.
+The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), sign_unknown, not_phospho, site_not_measured, kinase_without_data or site_with_unmeasured_kinase. Absent when the network may not be redistributed.
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
@@ -597,6 +600,23 @@ The network's enzyme->site edges that were not fitted, with the reason: phosphat
 | `sign` | int64 | no |  |  |
 | `source_db` | string | no |  |  |
 | `reason` | string | no |  |  |
+
+### `tables/dropped_kinase_edges.parquet`
+
+The kinase-site pairs that kinase_data_fallback removed, for every kinase without data (also in the manifest's kinase_data). Empty when every kinase has data.
+
+| Column | dtype | Nullable | Unit | Description |
+|---|---|---|---|---|
+| `kinase` | string | no |  |  |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
+| `kinase_has_data` | bool | no |  | false: a kinase without data; true: lost with its site (drop_sites) |
+| `site_fitted` | bool | no |  | the site is fitted with its remaining kinases |
+| `remaining_kinases` | string | yes |  | the site's remaining kinases, joined by ; |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `resim/kinase_series.parquet`
 

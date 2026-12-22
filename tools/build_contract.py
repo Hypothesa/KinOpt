@@ -29,11 +29,14 @@ def c(name, dtype, nullable=False, unit=None, description=""):
 SITE = [c("protein", S, description="protein of the phosphosite (UniProt accession)"),
         c("psite", S, True, description="phosphosite (S_15; null for a protein)")]
 
+CONDITIONAL = c("conditional", B, description="true: the site lost a kinase without data, so its α are conditional on the "
+                                              "drop (manifest kinase_data.conditional_weights)")
+
 TABLES = {
     # ----------------------------------------------------------------------------------------- core
     "edge_weights": {"core": True, "description": "Fitted kinase weights α: one row per (site, kinase) edge. "
                      "α ∈ [0, 1] and Σ_k α = 1 per site.",
-                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge")]},
+                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge"), CONDITIONAL]},
     "regulator_weights": {"core": True, "description": "Fitted kinase-component weights β: one row per input1 row "
                           "of each kinase (component null = the protein row). Σ β = 1 per kinase.",
                           "columns": [c("kinase", S), c("component", S, True,
@@ -66,7 +69,8 @@ TABLES = {
                                           c("protein", S, True), c("psite", S, True), c("kinase", S),
                                           c("component", S, True, description="β component; null for α and for "
                                                                               "a kinase's protein row"),
-                                          c("value", F)]},
+                                          c("value", F),
+                                          c("conditional", B, True, description="as in edge_weights; null for β")]},
     "convergence": {"core": False, "description": "Convergence of each start (from the multistart summary).",
                     "columns": [c("start", I), c("rank", I), c("objective", F, True), c("delta_from_best", F, True),
                                 c("success", B), c("constr_violation", F, True), c("runtime_s", F, True, "s"),
@@ -174,9 +178,18 @@ RESIM = {"kinase_series": {"description": "The input1 series of every kinase (sc
 
 TABLES["excluded_edges"] = {
     "description": "The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), "
-                   "sign_unknown, not_phospho, site_not_measured or site_with_unmeasured_kinase. Absent when the network "
+                   "sign_unknown, not_phospho, site_not_measured, kinase_without_data or site_with_unmeasured_kinase. Absent when the network "
                    "may not be redistributed.",
     "columns": [c("source_id", S), c("target_id", S), c("sign", I), c("source_db", S), c("reason", S)]}
+
+
+TABLES["dropped_kinase_edges"] = {
+    "description": "The kinase-site pairs that kinase_data_fallback removed, for every kinase without data (also in the "
+                   "manifest's kinase_data). Empty when every kinase has data.",
+    "columns": [c("kinase", S), *SITE,
+                c("kinase_has_data", B, description="false: a kinase without data; true: lost with its site (drop_sites)"),
+                c("site_fitted", B, description="the site is fitted with its remaining kinases"),
+                c("remaining_kinases", S, True, description="the site's remaining kinases, joined by ;")]}
 
 
 def with_ids(columns):
@@ -204,6 +217,7 @@ LICENCES = {"type": "object", "required": ["licences", "non_commercial", "no_red
             "properties": {"licences": {"type": "array", "items": {"type": "string"}},
                            "non_commercial": {"type": "boolean"}, "no_redistribution": {"type": "boolean"}}}
 COUNTS = {"type": "integer", "minimum": 0}
+IDS = {"type": "array", "items": {"type": "string"}}
 # The fields added in 1.1.
 ECOSYSTEM = {
     "identifiers": {"type": "object", "required": ["scheme", "unresolved"], "properties": {
@@ -231,6 +245,20 @@ ECOSYSTEM = {
         "licences": LICENCES, "sources": {"type": "object"}, "edges_used": COUNTS,
         "edges_left_out": {"type": "object"}, "score_used_as_weight": {"type": "boolean", "const": False},
         "storage": {"type": "string", "enum": ["copy", "reference"]}, "manifest": {"type": ["string", "null"]}}},
+    "kinase_data": {"type": "object", "required": [
+        "fallback", "has_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
+        "sites_dropped", "conditional_weights"], "properties": {
+        "fallback": {"type": "string", "enum": ["drop", "error", "drop_sites"]}, "has_data": {"type": "string"},
+        "kinases_without_data": {"type": "array", "items": {
+            "type": "object", "required": ["kinase", "gene", "lost_sites"],
+            "properties": {"kinase": {"type": "string"}, "gene": {"type": ["string", "null"]}, "lost_sites": IDS}}},
+        "dropped_edges": {"type": "array", "items": {
+            "type": "object", "required": ["source_id", "target_id"],
+            "properties": {"source_id": {"type": "string"}, "target_id": {"type": "string"}}}},
+        "conditional_sites": {"type": "array", "items": {
+            "type": "object", "required": ["site_id", "lost_kinases", "remaining_kinases"],
+            "properties": {"site_id": {"type": "string"}, "lost_kinases": IDS, "remaining_kinases": IDS}}},
+        "sites_without_kinase": IDS, "sites_dropped": IDS, "conditional_weights": {"type": "string"}}},
     "weight_signs": {"type": "object", "required": ["alpha", "beta"],
                      "properties": {"alpha": {"type": "string"}, "beta": {"type": "string"}}},
     "alpha_prior": {"type": ["object", "null"], "required": ["source", "score_kind", "strength", "licences"],

@@ -23,6 +23,7 @@
     "time",
     "values",
     "network_provenance",
+    "kinase_data",
     "weight_signs",
     "alpha_prior",
     "licences",
@@ -231,6 +232,121 @@
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "kinase_data": {
+      "type": "object",
+      "required": [
+        "fallback",
+        "has_data",
+        "kinases_without_data",
+        "dropped_edges",
+        "conditional_sites",
+        "sites_without_kinase",
+        "sites_dropped",
+        "conditional_weights"
+      ],
+      "properties": {
+        "fallback": {
+          "type": "string",
+          "enum": [
+            "drop",
+            "error",
+            "drop_sites"
+          ]
+        },
+        "has_data": {
+          "type": "string"
+        },
+        "kinases_without_data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kinase",
+              "gene",
+              "lost_sites"
+            ],
+            "properties": {
+              "kinase": {
+                "type": "string"
+              },
+              "gene": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lost_sites": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "dropped_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "target_id"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "string"
+              },
+              "target_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "conditional_sites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "site_id",
+              "lost_kinases",
+              "remaining_kinases"
+            ],
+            "properties": {
+              "site_id": {
+                "type": "string"
+              },
+              "lost_kinases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remaining_kinases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sites_without_kinase": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sites_dropped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conditional_weights": {
+          "type": "string"
         }
       }
     },

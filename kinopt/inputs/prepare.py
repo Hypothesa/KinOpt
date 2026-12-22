@@ -1,6 +1,7 @@
 """From the user's files to the two tables the model is built from, with a record of every decision."""
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -13,6 +14,13 @@ from kinopt.local.utils.timecols import check_grid, column_minutes, format_time,
 
 #: The input layout recorded in the manifest.
 INPUT_LAYOUT = "named_times/1"
+#: What to do with a kinase that has no data (the names of PhosKinTime's setting, plus ``drop_sites``).
+KINASE_DATA_FALLBACKS = ("drop", "error", "drop_sites")
+#: What the flag on the weights of a site that lost a kinase means; copied into every result.
+CONDITIONAL_WEIGHTS = (
+    "the alpha of a site that lost a kinase without data are conditional on the drop: they still sum to 1 over the remaining "
+    "kinases, so they can contain the share of the dropped ones. Do not compare them with weights fitted to all kinases")
+DROPPED_COLUMNS = ["kinase", "protein", "psite", "kinase_has_data", "site_fitted", "remaining_kinases"]
 
 
 @dataclass
@@ -28,10 +36,12 @@ class PreparedInputs:
         genes (dict): Gene symbol per accession, for display.
         excluded_edges (DataFrame): The enzyme->site edges that are not fitted: ``source_id``, ``target_id``,
             ``sign``, ``source_db``, ``reason``.
-        skipped (DataFrame): Sites dropped because a kinase has no series (``GeneID``, ``Psite``, ``reason``).
+        skipped (DataFrame): Sites not fitted because of kinases without data (``GeneID``, ``Psite``, ``reason``).
         missing_kinases (list): Kinases of measured sites without any series.
+        dropped_edges (DataFrame): The kinase-site pairs that `kinase_data_fallback` removed: ``kinase``, ``protein``,
+            ``psite``, ``kinase_has_data``, ``site_fitted`` and ``remaining_kinases`` (joined by ``;``, None if none).
         network (Network): The network read.
-        record (dict): ``time``, ``values``, ``identifiers`` and ``network_provenance`` for run_config.json and the
+        record (dict): ``time``, ``values``, ``identifiers``, ``kinase_data`` and ``network_provenance`` for run_config.json and the
             bundle's manifest.
     """
 
@@ -44,6 +54,42 @@ class PreparedInputs:
     missing_kinases: list
     network: Network
     record: dict = field(default_factory=dict)
+    dropped_edges: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=DROPPED_COLUMNS))
+
+    @property
+    def conditional_sites(self) -> set:
+        """``(GeneID, Psite)`` of the fitted sites that lost a kinase: their α are conditional on the drop."""
+        rows = self.dropped_edges[self.dropped_edges["site_fitted"].astype(bool)]
+        return set(zip(rows["protein"], rows["psite"]))
+
+
+def resolve_kinase_data_fallback(fallback=None, estimate_missing_kinases=None) -> str:
+    """The setting for kinases without data, from its name or from the deprecated ``estimate_missing_kinases``.
+
+    Args:
+        fallback (str | None): ``drop``, ``error`` or ``drop_sites``; None: not given.
+        estimate_missing_kinases (bool | None): Deprecated: True is ``error``, False is ``drop_sites``.
+
+    Returns:
+        str: The setting (default ``drop``).
+
+    Raises:
+        ValueError: An unknown value, or both names given with different meanings.
+    """
+    if fallback is not None and fallback not in KINASE_DATA_FALLBACKS:
+        raise ValueError(f"kinase_data_fallback {fallback!r} is not supported; choose from "
+                         f"{', '.join(KINASE_DATA_FALLBACKS)}")
+    if estimate_missing_kinases is None:
+        return fallback or "drop"
+    if not isinstance(estimate_missing_kinases, (bool, np.bool_)):
+        raise ValueError(f"estimate_missing_kinases must be true or false, got {estimate_missing_kinases!r}")
+    meant = "error" if estimate_missing_kinases else "drop_sites"
+    if fallback not in (None, meant):
+        raise ValueError(f"kinase_data_fallback = {fallback!r} and estimate_missing_kinases = "
+                         f"{str(bool(estimate_missing_kinases)).lower()} ({meant!r}) disagree; keep kinase_data_fallback")
+    warnings.warn(f"estimate_missing_kinases is deprecated; use kinase_data_fallback = \"{meant}\"", FutureWarning,
+                  stacklevel=3)
+    return meant
 
 
 def _keys(text: pd.DataFrame, key: str) -> list:
@@ -147,17 +193,19 @@ def read_series(input1, ids, time_unit, value_type, baseline=None, time_points=N
 
 
 def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, time_points=None,
-                   estimate_missing_kinases=True) -> PreparedInputs:
+                   estimate_missing_kinases=None, kinase_data_fallback=None) -> PreparedInputs:
     """Read every input and select the edges and sites to fit.
 
-    A site is fitted if it has a series in input1 and at least one phosphorylation edge. A kinase of such a site
-    without any series is an error with ``estimate_missing_kinases`` (checked by the caller through
-    ``missing_kinases``); otherwise the whole site is dropped, because its α would not sum over its kinases.
+    A site is fitted if it has a series in input1 and at least one phosphorylation edge. A kinase has data if input1
+    has its protein or any of its sites. ``kinase_data_fallback`` decides about the others: ``drop`` removes their
+    edges (a site left without a kinase is not fitted), ``drop_sites`` removes their whole sites, and ``error`` keeps
+    them for the caller, which stops on ``missing_kinases``.
 
     Args:
         input1, ids, time_unit, value_type, baseline, time_points: See `read_series`.
         network (str | Path): A ``ptmweave-network/1`` folder.
-        estimate_missing_kinases (bool): Keep sites whose kinases have no series (the run then stops).
+        estimate_missing_kinases (bool | None): Deprecated name, see `resolve_kinase_data_fallback`.
+        kinase_data_fallback (str | None): ``drop`` (default), ``error`` or ``drop_sites``.
 
     Returns:
         PreparedInputs: The model's tables and their record.
@@ -165,6 +213,7 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
     Raises:
         InputError: A file breaks its contract.
     """
+    fallback = resolve_kinase_data_fallback(kinase_data_fallback, estimate_missing_kinases)
     series, minutes, genes, record = read_series(input1, ids, time_unit, value_type, baseline, time_points)
     net = read_network(network)
     edges = net.edges.assign(reason=classify_edges(net.edges))
@@ -180,21 +229,58 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
     usable = edges["reason"].isna()
     without = usable & ~edges["source_id"].isin(proteins)
     missing = sorted(edges.loc[without, "source_id"].unique())
-    skipped = pd.DataFrame(columns=["GeneID", "Psite", "reason"])
-    if missing and not estimate_missing_kinases:
-        dropped = list(dict.fromkeys(edges.loc[without, "target_id"]))
-        edges.loc[usable & edges["target_id"].isin(dropped), "reason"] = "site_with_unmeasured_kinase"
-        skipped = pd.DataFrame([(*measured[s], "a kinase has no input1 series") for s in dropped],
-                               columns=skipped.columns)
+    before = edges.loc[usable, ["source_id", "target_id"]].drop_duplicates()
+    if fallback == "drop":
+        edges.loc[without, "reason"] = "kinase_without_data"
+    elif fallback == "drop_sites":
+        edges.loc[usable & edges["target_id"].isin(edges.loc[without, "target_id"]), "reason"] = "site_with_unmeasured_kinase"
 
     used = edges[edges["reason"].isna()]
     kinases = used.groupby("target_id")["source_id"].agg(lambda s: sorted(set(s))).to_dict()
     interactions = pd.DataFrame([(*measured[s], kinases[s]) for s in measured if s in kinases],
                                 columns=["GeneID", "Psite", "Kinase"])
+    genes = {**net.genes, **genes}
+    dropped, skipped, record["kinase_data"] = _kinase_data(fallback, before, kinases, missing, measured, genes)
     record["network_provenance"] = _provenance(net, edges, used)
     excluded = edges[(edges["edge_type"] == "enzyme->site") & edges["reason"].notna()]
     excluded = excluded[["source_id", "target_id", "sign", "source_db", "reason"]].reset_index(drop=True)
-    return PreparedInputs(series, interactions, minutes, {**net.genes, **genes}, excluded, skipped, missing, net, record)
+    return PreparedInputs(series, interactions, minutes, genes, excluded, skipped, missing, net, record, dropped)
+
+
+def _kinase_data(fallback, before, kinases, missing, measured, genes):
+    """What the fallback did: the dropped pairs, the sites not fitted, and the record for the results.
+
+    ``before`` has the kinase-site pairs without the fallback, ``kinases`` the kinases left per fitted site.
+    """
+    rows, conditional, no_kinase, whole = [], [], [], []
+    for site, all_kinases in before.groupby("target_id")["source_id"].agg(lambda s: sorted(set(s))).items():
+        left = kinases.get(site, [])
+        lost = [k for k in all_kinases if k not in left]
+        if not lost:
+            continue
+        rows += [(k, *measured[site], k not in missing, bool(left), ";".join(left) or None) for k in lost]
+        if left:
+            conditional.append({"site_id": site, "lost_kinases": lost, "remaining_kinases": left})
+        elif set(all_kinases) <= set(missing):
+            no_kinase.append(site)
+        else:
+            whole.append(site)
+    dropped = pd.DataFrame(rows, columns=DROPPED_COLUMNS)
+    skipped = pd.DataFrame([(*measured[s], "none of its kinases has data") for s in no_kinase]
+                           + [(*measured[s], "a kinase has no input1 series") for s in whole],
+                           columns=["GeneID", "Psite", "reason"])
+    lost_pairs = before[before["target_id"].isin([s["site_id"] for s in conditional] + no_kinase + whole)]
+    record = {
+        "fallback": fallback, "has_data": "the kinase's protein or any of its phosphosites has a series in input1",
+        "kinases_without_data": [
+            {"kinase": k, "gene": genes.get(k), "lost_sites": sorted(before.loc[before["source_id"] == k, "target_id"])}
+            for k in (missing if fallback != "error" else [])],
+        "dropped_edges": [{"source_id": k, "target_id": s} for s, k in
+                          sorted(zip(lost_pairs["target_id"], lost_pairs["source_id"])) if k not in kinases.get(s, [])],
+        "conditional_sites": conditional, "sites_without_kinase": no_kinase, "sites_dropped": whole,
+        "conditional_weights": CONDITIONAL_WEIGHTS,
+    }
+    return dropped, skipped, record
 
 
 def _provenance(net: Network, edges: pd.DataFrame, used: pd.DataFrame) -> dict:

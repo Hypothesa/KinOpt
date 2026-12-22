@@ -48,6 +48,7 @@ CHOICES = {
     "method": None,  # filled from kinopt.local.opt.methods.METHODS
     "prediction_transform": ["clip", "none", "softplus"],
     "loss_type": ["base", "weighted", "softl1", "cauchy", "arctan"],
+    "kinase_data_fallback": ["drop", "error", "drop_sites"],
     "scaling_method": ["none", "min_max", "log", "temporal", "segmented", "slope", "cumulative"],
     "init_strategy": ["hybrid", "jitter", "uniform"],
 }
@@ -221,7 +222,8 @@ class Session:
         """Default settings, grouped into basic and advanced: those of the session's config.toml, else those of
         ``kinopt.api.RunConfig`` (None where a setting has no default: ``time_unit``, ``value_type``)."""
         from kinopt.api import RunConfig
-        fields = [f for f in dataclasses.fields(RunConfig) if f.name not in LOCKED_SETTINGS]
+        fields = [f for f in dataclasses.fields(RunConfig)  # without the deprecated name of kinase_data_fallback
+                  if f.name not in LOCKED_SETTINGS and f.name != "estimate_missing_kinases"]
         values = {}
         for f in fields:
             if f.name in self._config_values:

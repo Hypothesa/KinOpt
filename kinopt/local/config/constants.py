@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from config_loader import load
+from kinopt.inputs.prepare import KINASE_DATA_FALLBACKS, resolve_kinase_data_fallback
 from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
 
 @lru_cache(maxsize=1)
@@ -125,11 +126,19 @@ def parse_args_namespace(argv=None):
     )
 
     parser.add_argument(
+        "--kinase_data_fallback",
+        type=str,
+        choices=list(KINASE_DATA_FALLBACKS),
+        default=None,
+        help="A kinase without any input1 series: drop only that kinase (default), stop (error) or drop its sites.",
+    )
+
+    parser.add_argument(
         "--estimate_missing_kinases",
         type=str,
         choices=["yes", "no"],
-        default="yes" if bool(_CFG.get("estimate_missing_kinases", True)) else "no",
-        help="Estimate missing kinase-psite values?",
+        default=None,
+        help="Deprecated: yes is --kinase_data_fallback error, no is drop_sites.",
     )
 
     parser.add_argument(
@@ -180,6 +189,15 @@ def parse_args_namespace(argv=None):
     args = parser.parse_args(argv)
     if config_missing is not None:
         parser.error(f"{config_missing} Or pass --config PATH.")
+    # The command line replaces config.toml, under either name of the setting.
+    given = args.kinase_data_fallback is not None or args.estimate_missing_kinases is not None
+    old = None if args.estimate_missing_kinases is None else args.estimate_missing_kinases == "yes"
+    try:
+        args.kinase_data_fallback = (
+            resolve_kinase_data_fallback(args.kinase_data_fallback, old) if given else
+            resolve_kinase_data_fallback(_CFG.get("kinase_data_fallback"), _CFG.get("estimate_missing_kinases")))
+    except ValueError as exc:
+        parser.error(str(exc))
     # argparse does not check defaults against `choices`, so check the value from config.toml here.
     if args.method not in METHODS and args.method not in METHOD_ALIASES:
         parser.error(f"method {args.method!r} (config.toml) is not supported; choose from {', '.join(METHODS)}")
@@ -195,11 +213,11 @@ def parse_args():
     Returns:
         tuple: ``(lower_bound, upper_bound, loss_type, estimate_missing, scaling_method, split_point,
         seg_points, method, copy_to_ode_data_dir)``. ``lower_bound`` and ``upper_bound`` are the beta
-        bounds; ``estimate_missing`` is a bool; ``seg_points`` is a list of ints for ``segmented``
+        bounds; ``estimate_missing`` is true if a kinase without data stops the run; ``seg_points`` is a list of ints for ``segmented``
         scaling and ``None`` otherwise; ``copy_to_ode_data_dir`` is a bool.
     """
     args = parse_args_namespace()
-    estimate_missing = args.estimate_missing_kinases == "yes"
+    estimate_missing = args.kinase_data_fallback == "error"
     seg_points = list(map(int, args.segment_points.split(","))) if args.scaling_method == "segmented" else None
 
     return (

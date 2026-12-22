@@ -62,13 +62,15 @@ def test_validate_inputs_reports_problems(tmp_path):
     assert ok.ok and ok.errors.empty
     assert ok.coverage["sites"] == 4 and ok.coverage["kinases"] == 3 and ok.coverage["kinases_with_series"] == 3
 
-    # a kinase without any series: an error, or a dropped site with estimate_missing_kinases=False
+    # a kinase without any series: dropped by default, or an error, or dropped with its sites
     input1 = pd.read_csv(data / "input1.csv")
     no_ak = input1[input1["series"] != "AK"]
     rep = api.validate_inputs(no_ak, data / "network", data / "ids.csv", "min", "linear_fc")
+    assert rep.ok and "kinase without series" in set(rep.checks[rep.checks["status"] == "warning"]["check"])
+    rep = api.validate_inputs(no_ak, data / "network", data / "ids.csv", "min", "linear_fc", kinase_data_fallback="error")
     assert set(rep.errors["check"]) == {"kinase without series"} and ACCESSIONS["AK"] in rep.errors["detail"].iloc[0]
     rep = api.validate_inputs(no_ak, data / "network", data / "ids.csv", "min", "linear_fc",
-                              estimate_missing_kinases=False)
+                              kinase_data_fallback="drop_sites")
     assert rep.ok and len(rep.skipped) == 2 and rep.coverage["sites"] == 2
 
     # an undeclared unit or value type is an error, never a guess

@@ -105,8 +105,8 @@ without depending on rounding noise. It is also the tolerance of the sibling pac
 tolerance 1e-10 is the one of `kinopt.optimality.checks`; SLSQP keeps the constraints to about 1e-15.
 
 Entities without a canonical id, network sites without an `input1` row and phosphatase edges are listed and not fitted. A
-kinase without any `input1` series stops the run with an error, or drops its sites with
-`estimate_missing_kinases = false` (see [Inputs](../inputs.md)).
+kinase without any `input1` series is dropped and reported, and the other weights of its sites are flagged as conditional
+(`kinase_data_fallback`, see [Inputs](../inputs.md#kinases-without-data)).
 
 Run it with:
 

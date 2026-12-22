@@ -38,7 +38,8 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 | `time_points` | — | Optional check: the times (minutes) input1 must have. The times come from input1's headers; there is no default grid |
 | `lower_bound`, `upper_bound` | -4.0, 4.0 | Bounds of β (α is always between 0 and 1) |
 | `loss_type` | `weighted` | `base`, `weighted`, `softl1`, `cauchy` or `arctan` (see [Metrics](metrics.md)) |
-| `estimate_missing_kinases` | `true` | `true`: a kinase without any input1 series stops the run with an error. `false`: every site with such a kinase is dropped (its α could not sum over its kinases) and listed |
+| `kinase_data_fallback` | `drop` | A kinase without any input1 series: `drop` (only that kinase; the site's other weights are flagged as conditional), `error` (the run stops) or `drop_sites` (its sites are dropped). See [Kinases without data](inputs.md#kinases-without-data) |
+| `estimate_missing_kinases` | — | Deprecated: `true` is `kinase_data_fallback = "error"`, `false` is `"drop_sites"` |
 | `scaling_method` | `none` | `none`, `min_max`, `log`, `temporal`, `segmented`, `slope` or `cumulative` |
 | `split_point` | 9 | Split for `temporal` scaling |
 | `segment_points` | `[0, 3, 6, 9, 14]` | Segments for `segmented` scaling |
@@ -87,7 +88,8 @@ directory (in a clone, the repository's). `kinopt run` takes the same settings w
 | `--config PATH` | The config.toml to use (new in 0.11.0) |
 | `--lower_bound`, `--upper_bound` | Bounds of β |
 | `--loss_type` | Loss function |
-| `--estimate_missing_kinases yes/no` | See `estimate_missing_kinases` |
+| `--kinase_data_fallback` | `drop`, `error` or `drop_sites` |
+| `--estimate_missing_kinases yes/no` | Deprecated: `yes` is `error`, `no` is `drop_sites` |
 | `--scaling_method`, `--split_point`, `--segment_points` | Scaling of the time series |
 | `--method` | Any method in the table above (aliases: `l-bfgs-b`, `lbfgs-b`, `projected_gradient`, `nonnegative`, `lbfgs-unconstrained`). The same names are accepted in `config.toml`; any other name stops with an error |
 | `--prediction_transform` | `none` (default), `clip` or `softplus` |

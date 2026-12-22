@@ -39,7 +39,7 @@ def main(argv=None):
     config = api.load_config(
         config_path,
         lower_bound=args.lower_bound, upper_bound=args.upper_bound, loss_type=args.loss_type,
-        estimate_missing_kinases=args.estimate_missing_kinases == "yes", scaling_method=args.scaling_method,
+        kinase_data_fallback=args.kinase_data_fallback, scaling_method=args.scaling_method,
         split_point=args.split_point, segment_points=[int(p) for p in args.segment_points.split(",")],
         method=args.method, prediction_transform=args.prediction_transform,
         copy_to_ode_data_dir=ode_dir,

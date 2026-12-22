@@ -123,8 +123,41 @@ KinOpt reads the network folder as ptmweave wrote it (`manifest.json`, `nodes`, 
   workbook's Metadata sheet and the bundle. `input.sha256` identifies the entity list the network was built for, not its
   edges; compare `edges_sha256` to know whether two networks have the same edges. That is the sha256 of `edges.parquet`, or of
   `edges.csv` if there is no parquet file; `edges_file` says which. PhosKinTime compares it with its study's network.
-- A kinase without any input1 series stops the run. With `estimate_missing_kinases = false`, every site of such a kinase
-  is dropped and listed instead.
+- Kinases without data: see [below](#kinases-without-data).
+
+## Kinases without data
+
+KinOpt builds a kinase's activity from the kinase's own series, so a kinase of the network needs at least one row in
+input1: its protein or any of its phosphosites. `kinase_data_fallback` decides about the others. The name and the values
+`drop` and `error` are PhosKinTime's.
+
+| Value | A kinase without data |
+|---|---|
+| `drop` (default) | Only this kinase leaves the network. Its sites are fitted with their remaining kinases; a site left without a kinase is not fitted |
+| `error` | The run stops and names the kinases |
+| `drop_sites` | Every site of the kinase is dropped, with all its edges |
+
+!!! warning "Weights of a site that lost a kinase are conditional"
+    The α of a site always sum to 1. If a kinase is dropped, its share goes to the kinases that remain, so their weights can
+    be too large. They are conditional on the drop: do not compare them with weights fitted to all kinases of the site.
+
+Every run reports:
+
+- the kinases without data and the edges they lost;
+- the sites that lost at least one kinase, with their remaining kinases;
+- the sites left without any kinase, which are not fitted (PhosKinTime gives such sites its basal rate).
+
+This is in the log, in the workbook's sheet `Dropped Kinase Edges`, in `run_config.json` and in the
+[bundle](bundle.md) (`kinase_data` in the manifest, table `dropped_kinase_edges`). The weights themselves are flagged too:
+the column `Conditional` of the sheet `Alpha Values`, and `conditional` in the bundle's `edge_weights` and
+`multistart_parameters`. The bundle also has the warnings `kinases_without_data` and `conditional_weights`.
+
+PhosKinTime counts only a kinase's protein (or a drive declared in its mechanism) as data. A kinase of which only
+phosphosites were measured can therefore stay in KinOpt and leave PhosKinTime's network. The bundle lists the edges so that
+PhosKinTime can compare them.
+
+`estimate_missing_kinases` is the deprecated name of this setting. It is still read, with a warning: `true` is `error`,
+`false` is `drop_sites`. A config or `run_config.json` that has it runs as before; one with neither name now gets `drop`.
 
 ## Optional prior on alpha
 
@@ -150,8 +183,6 @@ probability; other sites have no prior. The strength has no default.
   (`phoskintime/study/sources.py`).
 - **Study folders in the app.** `kinopt-app` takes separate files. It should also accept a zipped study folder, as TFOpt's
   app does.
-- **Kinases without data.** Whether the default should drop such a kinase, as PhosKinTime does, instead of stopping is
-  not decided.
 
 ## Upgrading from KinOpt 0.11
 

@@ -31,6 +31,12 @@
           "description": "α of the edge"
         },
         {
+          "name": "conditional",
+          "dtype": "bool",
+          "nullable": false,
+          "description": "true: the site lost a kinase without data, so its α are conditional on the drop (manifest kinase_data.conditional_weights)"
+        },
+        {
           "name": "site_id",
           "dtype": "string",
           "nullable": true,
@@ -308,6 +314,12 @@
           "name": "value",
           "dtype": "float64",
           "nullable": false
+        },
+        {
+          "name": "conditional",
+          "dtype": "bool",
+          "nullable": true,
+          "description": "as in edge_weights; null for β"
         },
         {
           "name": "site_id",
@@ -1541,7 +1553,7 @@
       ]
     },
     "excluded_edges": {
-      "description": "The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), sign_unknown, not_phospho, site_not_measured or site_with_unmeasured_kinase. Absent when the network may not be redistributed.",
+      "description": "The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), sign_unknown, not_phospho, site_not_measured, kinase_without_data or site_with_unmeasured_kinase. Absent when the network may not be redistributed.",
       "columns": [
         {
           "name": "source_id",
@@ -1567,6 +1579,70 @@
           "name": "reason",
           "dtype": "string",
           "nullable": false
+        }
+      ]
+    },
+    "dropped_kinase_edges": {
+      "description": "The kinase-site pairs that kinase_data_fallback removed, for every kinase without data (also in the manifest's kinase_data). Empty when every kinase has data.",
+      "columns": [
+        {
+          "name": "kinase",
+          "dtype": "string",
+          "nullable": false
+        },
+        {
+          "name": "protein",
+          "dtype": "string",
+          "nullable": false,
+          "description": "protein of the phosphosite (UniProt accession)"
+        },
+        {
+          "name": "psite",
+          "dtype": "string",
+          "nullable": true,
+          "description": "phosphosite (S_15; null for a protein)"
+        },
+        {
+          "name": "kinase_has_data",
+          "dtype": "bool",
+          "nullable": false,
+          "description": "false: a kinase without data; true: lost with its site (drop_sites)"
+        },
+        {
+          "name": "site_fitted",
+          "dtype": "bool",
+          "nullable": false,
+          "description": "the site is fitted with its remaining kinases"
+        },
+        {
+          "name": "remaining_kinases",
+          "dtype": "string",
+          "nullable": true,
+          "description": "the site's remaining kinases, joined by ;"
+        },
+        {
+          "name": "site_id",
+          "dtype": "string",
+          "nullable": true,
+          "description": "canonical site id (P04637-S-15-phospho); null for a protein"
+        },
+        {
+          "name": "gene",
+          "dtype": "string",
+          "nullable": true,
+          "description": "gene symbol of the protein, for display only"
+        },
+        {
+          "name": "kinase_id",
+          "dtype": "string",
+          "nullable": false,
+          "description": "canonical id of the kinase (its accession)"
+        },
+        {
+          "name": "kinase_gene",
+          "dtype": "string",
+          "nullable": true,
+          "description": "gene symbol of the kinase, for display only"
         }
       ]
     }

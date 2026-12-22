@@ -54,8 +54,9 @@ upper_bound =  4.0
 # base | weighted | softl1 | cauchy | arctan
 loss_type = "weighted"
 
-# Estimate missing kinase–psite pairs?
-estimate_missing_kinases = true
+# A kinase without any input1 series (neither protein nor site):
+# drop (only that kinase; the site's other weights are flagged) | error (stop) | drop_sites (drop its sites)
+kinase_data_fallback = "drop"
 
 # Scaling options:
 # min_max | log | temporal | segmented | slope | cumulative | none

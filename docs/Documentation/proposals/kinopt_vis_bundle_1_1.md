@@ -30,7 +30,10 @@ accessions, so plots show `P04637` where they showed `TP53`. Licence limits are 
 7. **Signs.** Keep negative β, with `weight_signs.beta` as the explanation. Do not label them inhibition.
 8. **Prior.** If `alpha_prior` is not null, say so wherever α is shown: source, strength, licence. `edge_weights` then has
    a nullable column `alpha_prior` with the prior mean.
-9. **By reference.** Inputs with `copied: false` have no `path`: show them as referenced, not as missing files.
+9. **Kinases without data.** `kinase_data` lists the kinases dropped, the sites that lost one and the sites not fitted
+   (also the table `dropped_kinase_edges`). Mark every α with `conditional = true` wherever it is shown or exported, with
+   `kinase_data.conditional_weights` as the explanation, and list the dropped kinases next to the site.
+10. **By reference.** Inputs with `copied: false` have no `path`: show them as referenced, not as missing files.
 
 ## Tests
 

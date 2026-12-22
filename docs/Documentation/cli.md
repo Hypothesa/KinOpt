@@ -56,7 +56,7 @@ seeds, versions, input sha256s, identifiers and network provenance), `fitted_ser
 ## `kinopt-local`
 
 The fit with the options of earlier versions (underscores): `--lower_bound`, `--upper_bound`, `--loss_type`,
-`--estimate_missing_kinases yes|no`, `--scaling_method`, `--split_point`, `--segment_points`, `--method`,
+`--kinase_data_fallback drop|error|drop_sites`, `--scaling_method`, `--split_point`, `--segment_points`, `--method`,
 `--prediction_transform`, `--copy_to_ode_data_dir`, and, new in 0.11.0, `--config PATH`. The option defaults come
 from that config.toml. It runs `kinopt.api.run` like `kinopt run`; see the
 [Configuration Reference](configuration.md).

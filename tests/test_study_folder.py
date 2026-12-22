@@ -125,7 +125,7 @@ def test_fit_settings_come_from_a_kinopt_config_not_from_the_study(tmp_path):
     cfg.write_text('[kinopt]\ninput1 = "none.csv"\nn_starts = 3\nestimate_missing_kinases = false\n')
     assert api._study_settings(root, None, {}) == ({}, None)  # the study's [networkmodel] n_starts is PhosKinTime's
     settings, _ = api._study_settings(root, cfg, {"n_starts": 1})
-    assert settings["n_starts"] == 1 and settings["estimate_missing_kinases"] is False
+    assert settings["n_starts"] == 1 and settings["kinase_data_fallback"] == "drop_sites"
     assert not {"input1", "ids", "network", "results_dir"} & set(settings)
     with pytest.raises(TypeError, match="value_type"):
         api.run_study(root, value_type="log2_fc")

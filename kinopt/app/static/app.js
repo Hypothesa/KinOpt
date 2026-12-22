@@ -8,7 +8,7 @@ const LABELS = {
   method: 'Solver', n_starts: 'Starts', prediction_transform: 'Prediction transform', loss_type: 'Loss',
   lower_bound: 'β lower bound', upper_bound: 'β upper bound', jitter_scale: 'Jitter of the starts',
   start_seed: 'Seed of the starting values', base_seed: 'First multistart seed',
-  estimate_missing_kinases: 'Keep sites whose kinases lack series', scaling_method: 'Scaling',
+  kinase_data_fallback: 'Kinases without data', scaling_method: 'Scaling',
   split_point: 'Split point (temporal scaling)', segment_points: 'Segment points (segmented scaling)',
   time_points: 'Time points (min)', n_jobs: 'Parallel workers (-1: all cores)',
   init_strategy: 'Multistart starting points', plots: 'Plots', fit_analysis: 'Fit analysis',
@@ -16,7 +16,7 @@ const LABELS = {
 };
 const HELP = {
   value_type: 'KinOpt fits linear fold changes; log2 values are converted, intensities divided by their baseline',
-  estimate_missing_kinases: 'yes: a kinase without any series stops the run; no: its sites are dropped',
+  kinase_data_fallback: 'drop: only that kinase, and the site\'s other weights are flagged; error: the run stops; drop_sites: its sites are dropped',
   prediction_transform: 'none = x (default; negative predictions are flagged); clip = max(0, x) (default up to 0.10.0); softplus = log(1 + exp(x))',
   n_starts: 'starts of the multistart; the best feasible one is kept',
   loss_type: 'weighted is the default objective',
@@ -81,7 +81,7 @@ function table(columns, rows) {
 
 // ------------------------------------------------------------------------------------------------ steps
 
-const DECLARED = ['time_unit', 'value_type', 'baseline', 'estimate_missing_kinases'];
+const DECLARED = ['time_unit', 'value_type', 'baseline', 'kinase_data_fallback'];
 
 function networkReady() {
   const n = state.network;

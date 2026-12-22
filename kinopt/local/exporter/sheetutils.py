@@ -14,7 +14,7 @@ logger = LazyLogger()
 
 def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values, beta_values,
                    result, mse, rmse, mae, mape, r_squared, loss_type="weighted", out_file=None, out_dir=None,
-                   time_points=None, plots=True, summary_extra=None, genes=None):
+                   time_points=None, plots=True, summary_extra=None, genes=None, conditional=None):
     """Log the fit, draw the per-gene plots and write the results workbook.
 
     Writes ``OUT_FILE`` with the sheets "Alpha Values", "Beta Values", "Summary", "Observed",
@@ -42,6 +42,8 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
         time_points (array | None): Times in minutes, for the plots and the column headers of the series sheets;
             defaults to ``TIME_POINTS`` from config.toml.
         genes (dict | None): Gene symbol per accession, written next to the ids for display.
+        conditional (set | None): ``(gene, psite)`` of the sites that lost a kinase without data; the "Conditional"
+            column of "Alpha Values" is true for their weights.
         plots (bool): Draw the per-gene plots.
         summary_extra (dict | None): Further Summary rows (metric name -> value), e.g. the prediction transform.
     """
@@ -49,6 +51,7 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
     out_dir = constants.OUT_DIR if out_dir is None else out_dir
     time_points = constants.TIME_POINTS if time_points is None else time_points
     genes = genes or {}
+    conditional = conditional or set()
     logger.info("Optimized Alpha values:")
     for (gene, psite), kinases in alpha_values.items():
         logger.info(f"Protein {gene}, Psite {psite}:")
@@ -90,7 +93,7 @@ def output_results(P_initial, P_init_dense, P_estimated, residuals, alpha_values
             for kinase, value in kinases.items():
                 alpha_list.append({'Gene': gene, 'Psite': psite, 'Kinase': kinase, 'Alpha': value,
                                    'Site ID': site_id(gene, psite), 'Gene Symbol': genes.get(gene),
-                                   'Kinase Symbol': genes.get(kinase)})
+                                   'Kinase Symbol': genes.get(kinase), 'Conditional': (gene, psite) in conditional})
         pd.DataFrame(alpha_list).to_excel(writer, sheet_name="Alpha Values", index=False)
 
         beta_list = []
