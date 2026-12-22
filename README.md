@@ -94,8 +94,8 @@ Releases: see [release-notes/README.md](https://github.com/bibymaths/KinOpt/blob
 
 Cite KinOpt with the metadata in [CITATION.cff](https://github.com/bibymaths/KinOpt/blob/main/CITATION.cff):
 [doi:10.5281/zenodo.24676890](https://doi.org/10.5281/zenodo.24676890) (all versions; resolves to the latest).
-Each release is archived on Zenodo with its own DOI; 0.12.0 is
-[doi:10.5281/zenodo.25543471](https://doi.org/10.5281/zenodo.25543471).
+Each release is archived on Zenodo with its own DOI; 0.12.1 is
+[doi:10.5281/zenodo.25545500](https://doi.org/10.5281/zenodo.25545500).
 
 ## License
 
