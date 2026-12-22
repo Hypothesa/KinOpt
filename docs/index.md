@@ -26,7 +26,7 @@ is [doi:10.5281/zenodo.24686728](https://doi.org/10.5281/zenodo.24686728).
 
 KinOpt is organized around a kinase-phosphorylation optimization workflow:
 
-1. Prepare input tables with `processing`.
+1. Prepare a study folder, or the separate input files (see [Inputs](Documentation/inputs.md)).
 2. Fit the kinase weights (α) and kinase-site weights (β) with `kinopt.local`.
 3. Review fitted outputs with `kinopt.fitanalysis`.
 4. Inspect feasibility and optimality diagnostics with `kinopt.optimality`.

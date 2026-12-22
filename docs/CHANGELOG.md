@@ -6,6 +6,37 @@ All notable changes to **KinOpt** are documented here. Release notes for users a
 This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
 
 
+## 0.12.0 - 2026-12-22
+
+
+### Added
+
+- Read input time columns named by their time, as well as positional x1..xN
+- Read named times, declared values, canonical ids and ptmweave networks; bundle contract 1.1 (**breaking**)
+- `kinopt run STUDY` reads a PhosKinTime study folder as its single input
+- Fit settings from the study's kinopt.toml; stale ids refused; edges_file recorded
+- Kinase_data_fallback: drop only a kinase without data by default; flag the conditional weights (**breaking**)
+- The bundle records which data each kinase had (protein, phosphosites or both)
+- The control graph's protein is a setting (control_protein); no EGFR default (**breaking**)
+
+### Fixed
+
+- **examples:** Use accessions that are not in UniProt; correct the kinopt-vis proposal
+- **fitanalysis:** No crash when all weights are equal; add the study shared with TFOpt
+- The weighted loss is divided by n * sum(w_t * var_t) (loss_version 2) (**breaking**)
+
+### Documentation
+
+- **citation:** KinOpt 0.11.0's version DOI (10.5281/zenodo.24686728)
+
+### Tests
+
+- Test: the second study shared with TFOpt (shared sites, kinases without data, a declared drive)
+
+### Build and maintenance
+
+- Remove the unused viz Pixi environment
+
 ## 0.11.0 - 2026-11-30
 
 
@@ -59,6 +90,7 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - **release-notes:** 0.11.0 changes results: prediction_transform none, KKT acceptance, required time points
 - **changelog:** 0.11.0 with the release branch's changes
 - **release-notes:** The clean exit of the console commands (#13)
+- **changelog:** 0.11.0 with the clean-exit fix
 
 ### Build and maintenance
 

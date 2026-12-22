@@ -4,7 +4,7 @@ KinOpt reads either a [study folder](#study-folder) or separate files. Nothing a
 
 ## Study folder
 
-A PhosKinTime study folder is enough on its own:
+A [PhosKinTime](https://github.com/bibymaths/phoskintime) study folder (0.7.2 or later) is enough on its own:
 
 ```bash
 kinopt validate my_study
@@ -41,7 +41,7 @@ Put them in `my_study/kinopt.toml`, which is read automatically. Settings it doe
 ```toml
 [kinopt]
 n_starts = 64
-estimate_missing_kinases = false
+kinase_data_fallback = "drop"
 ```
 
 `--config other.toml` replaces this file, and the command's options override both. It cannot name inputs: the study decides
@@ -74,7 +74,7 @@ SUBB_S8,1.0,1.1,2.2,1.6
 - Each time column is named by its time in `time_unit`, sorted and without repeats; there are at least two. Any number of
   times is fine: KinOpt has no default time grid. Results are in minutes.
 - Positional headers (`x1`, `x2`, …) are refused, because they do not say which time they are.
-  `phoskintime convert-times` renames them from a list of times.
+  `phoskintime convert-times` ([PhosKinTime 0.7.2](https://github.com/bibymaths/phoskintime/releases/tag/v0.7.2) or later) renames them from a list of times.
 - One row per protein or phosphosite, including the kinases' own rows. Other columns are ignored; missing values are an
   error.
 - `time_points` in `config.toml` (minutes) is an optional check of the headers.
@@ -187,7 +187,7 @@ a strength chosen for one `loss_type` or `loss_version` does not carry over to a
 
 ## Upgrading from KinOpt 0.11
 
-| 0.11 | Now |
+| 0.11 | 0.12 |
 |---|---|
 | `x1` … `x14` and `time_points` | columns named by their time, and `time_unit` |
 | fold changes assumed | `value_type` declared |

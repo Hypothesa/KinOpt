@@ -4,7 +4,7 @@ Scientific and correctness issues that change results. Fixed issues stay listed 
 
 | ID | Affected versions | Short description | State |
 |---|---|---|---|
-| KO1 | 0.10.0, 0.11.0, and the code before the first release | The default loss (`weighted`) lets the solver stop far from the best fit when all sites are equal, or nearly equal, at a time point | Fixed after 0.11.0 (`loss_version = 2`) |
+| KO1 | 0.10.0, 0.11.0, and the code before the first release | The default loss (`weighted`) lets the solver stop far from the best fit when all sites are equal, or nearly equal, at a time point | Fixed in 0.12.0 (`loss_version = 2`) |
 
 ## KO1: the weighted loss stops too early
 
@@ -14,7 +14,8 @@ and the misfit at all other times is divided by about $10^8$. The solver stops w
 KKT check has a tolerance of $10^{-5}$, so both passed after a few iterations, wherever the start happened to be.
 
 **Who is affected.** Fits with `loss_type = "weighted"` (the default) on data with a time point at which the fitted sites are equal or
-nearly equal: always for fold changes against the first time point, where every value is 1, and also where curves cross. The other
+nearly equal: for example at the first time of fold changes that all start at 1, or where all curves cross. Data whose sites
+differ at every time are not affected in this way. The other
 losses are not affected.
 
 **What was wrong.** α and β, and everything computed from them. More starts do not help. The run looked good: a very small objective,
@@ -28,7 +29,7 @@ the weights change.
 about 1 for a prediction that equals the mean of the sites, so the solver's and the KKT tolerances mean what they should. If the sites
 do not differ at any time (or there is only one site), the run stops with an error; use `loss_type = "base"` then.
 
-**What to do.** Fit again. This command fits the same data with both versions and lists every α and β that changes by more than 0.05
+**What to do.** Check your fits. This command fits the same data with both versions and lists every α and β that changes by more than 0.05
 (in a clone of the repository):
 
 ```bash
