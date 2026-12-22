@@ -151,3 +151,17 @@ def test_estimate_missing_kinases_is_a_deprecated_alias(tmp_path):
     cfg.write_text(text.replace(new, new + "estimate_missing_kinases = true\n"))
     with pytest.raises(ValueError, match="disagree"):
         api.load_config(cfg)
+
+
+def test_a_kinase_with_only_phosphosites_has_data(tmp_path):
+    """The ecosystem's definition: the protein or any phosphosite; the bundle says which."""
+    prot, ptm = tables()
+    def own_site(g):
+        return ptm[ptm["gene"] == "SUB1"].assign(protein=ACCESSIONS[g], gene=g, position=99)
+    study = write_study(tmp_path / "study", prot=prot[prot["gene"] != "AK"], ptm=pd.concat([ptm, own_site("AK"), own_site("ZK")]))
+    result = api.run_study(study, **FAST)
+    assert check_bundle(result.bundle).ok
+    data = bundle_manifest(result.bundle)["kinase_data"]
+    assert data["kinases_without_data"] == data["dropped_edges"] == []
+    assert {k["kinase"]: k["data"] for k in data["kinases_with_data"]} == {AK: "phosphosites", ZK: "both", MK: "protein"}
+    assert AK in set(api.read_results(result.results_dir).sheets["Alpha Values"]["Kinase"])

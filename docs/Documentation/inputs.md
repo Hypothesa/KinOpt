@@ -152,9 +152,9 @@ This is in the log, in the workbook's sheet `Dropped Kinase Edges`, in `run_conf
 the column `Conditional` of the sheet `Alpha Values`, and `conditional` in the bundle's `edge_weights` and
 `multistart_parameters`. The bundle also has the warnings `kinases_without_data` and `conditional_weights`.
 
-PhosKinTime counts only a kinase's protein (or a drive declared in its mechanism) as data. A kinase of which only
-phosphosites were measured can therefore stay in KinOpt and leave PhosKinTime's network. The bundle lists the edges so that
-PhosKinTime can compare them.
+This is the definition for the whole ecosystem: a kinase has data if its protein or any of its phosphosites is measured. The
+bundle records which of the two each kinase had (`kinase_data.kinases_with_data`: `protein`, `phosphosites` or `both`) and
+the dropped edges, so that PhosKinTime can check that it uses the same edges.
 
 `estimate_missing_kinases` is the deprecated name of this setting. It is still read, with a warning: `true` is `error`,
 `false` is `drop_sites`. A config or `run_config.json` that has it runs as before; one with neither name now gets `drop`.

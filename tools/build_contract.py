@@ -246,9 +246,13 @@ ECOSYSTEM = {
         "edges_left_out": {"type": "object"}, "score_used_as_weight": {"type": "boolean", "const": False},
         "storage": {"type": "string", "enum": ["copy", "reference"]}, "manifest": {"type": ["string", "null"]}}},
     "kinase_data": {"type": "object", "required": [
-        "fallback", "has_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
+        "fallback", "has_data", "kinases_with_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
         "sites_dropped", "conditional_weights"], "properties": {
         "fallback": {"type": "string", "enum": ["drop", "error", "drop_sites"]}, "has_data": {"type": "string"},
+        "kinases_with_data": {"type": "array", "items": {
+            "type": "object", "required": ["kinase", "gene", "data"],
+            "properties": {"kinase": {"type": "string"}, "gene": {"type": ["string", "null"]},
+                           "data": {"type": "string", "enum": ["protein", "phosphosites", "both"]}}}},
         "kinases_without_data": {"type": "array", "items": {
             "type": "object", "required": ["kinase", "gene", "lost_sites"],
             "properties": {"kinase": {"type": "string"}, "gene": {"type": ["string", "null"]}, "lost_sites": IDS}}},

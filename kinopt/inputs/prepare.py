@@ -240,18 +240,21 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
     interactions = pd.DataFrame([(*measured[s], kinases[s]) for s in measured if s in kinases],
                                 columns=["GeneID", "Psite", "Kinase"])
     genes = {**net.genes, **genes}
-    dropped, skipped, record["kinase_data"] = _kinase_data(fallback, before, kinases, missing, measured, genes)
+    dropped, skipped, record["kinase_data"] = _kinase_data(fallback, before, kinases, missing, measured, genes,
+                                                            series)
     record["network_provenance"] = _provenance(net, edges, used)
     excluded = edges[(edges["edge_type"] == "enzyme->site") & edges["reason"].notna()]
     excluded = excluded[["source_id", "target_id", "sign", "source_db", "reason"]].reset_index(drop=True)
     return PreparedInputs(series, interactions, minutes, genes, excluded, skipped, missing, net, record, dropped)
 
 
-def _kinase_data(fallback, before, kinases, missing, measured, genes):
+def _kinase_data(fallback, before, kinases, missing, measured, genes, series):
     """What the fallback did: the dropped pairs, the sites not fitted, and the record for the results.
 
     ``before`` has the kinase-site pairs without the fallback, ``kinases`` the kinases left per fitted site.
     """
+    protein = set(series.loc[series["Psite"].isna(), "GeneID"])
+    sites = set(series.loc[series["Psite"].notna(), "GeneID"])
     rows, conditional, no_kinase, whole = [], [], [], []
     for site, all_kinases in before.groupby("target_id")["source_id"].agg(lambda s: sorted(set(s))).items():
         left = kinases.get(site, [])
@@ -272,6 +275,10 @@ def _kinase_data(fallback, before, kinases, missing, measured, genes):
     lost_pairs = before[before["target_id"].isin([s["site_id"] for s in conditional] + no_kinase + whole)]
     record = {
         "fallback": fallback, "has_data": "the kinase's protein or any of its phosphosites has a series in input1",
+        "kinases_with_data": [
+            {"kinase": k, "gene": genes.get(k),
+             "data": "both" if k in protein and k in sites else "protein" if k in protein else "phosphosites"}
+            for k in sorted(set(before["source_id"]) - set(missing))],
         "kinases_without_data": [
             {"kinase": k, "gene": genes.get(k), "lost_sites": sorted(before.loc[before["source_id"] == k, "target_id"])}
             for k in (missing if fallback != "error" else [])],

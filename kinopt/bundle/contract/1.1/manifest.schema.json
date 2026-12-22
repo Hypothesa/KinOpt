@@ -240,6 +240,7 @@
       "required": [
         "fallback",
         "has_data",
+        "kinases_with_data",
         "kinases_without_data",
         "dropped_edges",
         "conditional_sites",
@@ -258,6 +259,36 @@
         },
         "has_data": {
           "type": "string"
+        },
+        "kinases_with_data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kinase",
+              "gene",
+              "data"
+            ],
+            "properties": {
+              "kinase": {
+                "type": "string"
+              },
+              "gene": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "data": {
+                "type": "string",
+                "enum": [
+                  "protein",
+                  "phosphosites",
+                  "both"
+                ]
+              }
+            }
+          }
         },
         "kinases_without_data": {
           "type": "array",
