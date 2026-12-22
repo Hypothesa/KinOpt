@@ -44,3 +44,22 @@ def test_the_series_are_those_of_the_sheets():
     for site in SITES:
         _, residue, position, _ = site.split("-")
         np.testing.assert_allclose(series.loc[site].to_numpy(float), fold.loc[residue + position].to_numpy(float), rtol=1e-12)
+
+
+def test_the_second_study_reports_every_kind_of_kinase(tmp_path):
+    """Shared sites; kinases with every kind of data, and two without (one has a declared drive)."""
+    from kinopt import api
+    study = shutil.copytree(STUDY.with_name("ecosystem_study_2"), tmp_path / "study")
+    result = api.run_study(study, plots=False, fit_analysis=False, report=False, n_jobs=1)
+    assert check_bundle(result.bundle).ok
+    data = json.loads((result.results_dir / "run_config.json").read_text())["kinase_data"]
+    k = dict(zip(range(1, 6), ["Z9ZZE2", "Z9ZZE3", "Z9ZZE5", "Z9ZZF2", "Z9ZZF4"]))
+    a, b = "Z9ZZG1", "Z9ZZG4"
+    assert {x["kinase"]: x["data"] for x in data["kinases_with_data"]} == {k[1]: "both", k[2]: "protein", k[3]: "phosphosites"}
+    assert {x["kinase"]: x["lost_sites"] for x in data["kinases_without_data"]} == {
+        k[4]: [f"{a}-S-30-phospho", f"{b}-S-15-phospho"], k[5]: [f"{a}-Y-40-phospho", f"{b}-T-25-phospho"]}
+    assert {x["site_id"]: x["remaining_kinases"] for x in data["conditional_sites"]} == {
+        f"{a}-S-30-phospho": [k[2]], f"{a}-Y-40-phospho": [k[1], k[2]]}
+    assert data["sites_without_kinase"] == [f"{b}-S-15-phospho", f"{b}-T-25-phospho"]
+    weights = pd.read_excel(result.workbook, sheet_name="Alpha Values").set_index(["Site ID", "Kinase"])
+    assert set(weights.index[weights["Conditional"]].get_level_values(0)) == {f"{a}-S-30-phospho", f"{a}-Y-40-phospho"}
