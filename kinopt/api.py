@@ -90,6 +90,8 @@ class RunConfig:
         kinase_data_fallback (str): A kinase with neither a protein nor a site series: ``drop`` (default: only that
             kinase; the site keeps its others, and their α are flagged as conditional), ``error`` (the run stops) or
             ``drop_sites`` (every site of the kinase is dropped).
+        baseline_share (bool): Also fit a constant share b per site, ``b + sum(alpha) = 1`` (default False). The α reported
+            are the kinases' shares of the rest. Not with ``scaling_method`` or ``alpha_prior``.
     """
 
     input1: Path
@@ -126,6 +128,7 @@ class RunConfig:
     alpha_prior_strength: float | None = None
     kinase_data_fallback: str = "drop"
     control_protein: str | None = None
+    baseline_share: bool = False
 
     def __post_init__(self):
         for name in _PATH_FIELDS:
@@ -155,6 +158,12 @@ class RunConfig:
         self.time_points = None if not self.time_points else [float(t) for t in self.time_points]
         if (self.alpha_prior is None) != (self.alpha_prior_strength is None):
             raise ValueError("alpha_prior and alpha_prior_strength are set together")
+        if not isinstance(self.baseline_share, bool):
+            raise ValueError(f"baseline_share must be true or false, got {self.baseline_share!r}")
+        if self.baseline_share and self.scaling_method != "none":
+            raise ValueError("baseline_share needs scaling_method = \"none\": the baseline is the level 1 of a fold change")
+        if self.baseline_share and self.alpha_prior is not None:
+            raise ValueError("baseline_share and alpha_prior cannot be combined: the prior is on shares without a baseline")
         self.segment_points = [int(p) for p in self.segment_points]
 
     @property
@@ -303,7 +312,7 @@ class ValidationReport:
 
 
 def validate_inputs(input1, network, ids, time_unit, value_type, baseline=None, time_points=None,
-                    estimate_missing_kinases=None, kinase_data_fallback=None) -> ValidationReport:
+                    estimate_missing_kinases=None, kinase_data_fallback=None, kinase_drive=None) -> ValidationReport:
     """Check the inputs before a run, with the code the run itself uses, and count what it would leave out.
 
     Args:
@@ -316,6 +325,7 @@ def validate_inputs(input1, network, ids, time_unit, value_type, baseline=None, 
         time_points (list | None): Optional check: the expected times in minutes.
         estimate_missing_kinases (bool | None): Deprecated name of ``kinase_data_fallback``.
         kinase_data_fallback (str | None): As the run setting; ``error`` reports an error, the others a warning.
+        kinase_drive (dict | None): The study's declared drive (set by `validate_study`).
 
     Returns:
         ValidationReport: Checks, coverage and the sites a run would skip.
@@ -329,7 +339,7 @@ def validate_inputs(input1, network, ids, time_unit, value_type, baseline=None, 
     skipped = pd.DataFrame(columns=["GeneID", "Psite", "reason"])
     try:
         p = prepare_inputs(input1, network, ids, time_unit, value_type, baseline, time_points,
-                           kinase_data_fallback=fallback)
+                           kinase_data_fallback=fallback, kinase_drive=kinase_drive)
     except ValueError as exc:  # InputError, and undeclared units
         add("inputs readable", "error", 1, str(exc))
         return ValidationReport(pd.DataFrame(rows), {}, skipped)
@@ -371,6 +381,16 @@ def validate_inputs(input1, network, ids, time_unit, value_type, baseline=None, 
                 + ", ".join(s["site_id"] for s in cond[:10]))
     else:
         add("kinase without series", "ok")
+    data = p.record["kinase_data"]
+    if data["declared_drives"]:
+        add("declared kinase drives", "ok", len(data["declared_drives"]), "no data; the drive is the series: "
+            + ", ".join(d["kinase"] for d in data["declared_drives"][:10]))
+    if data["drives_not_used"]:
+        add("declared drives not used", "warning", len(data["drives_not_used"]), "measured, so the data are used here, but "
+            "PhosKinTime uses the drive: " + ", ".join(data["drives_not_used"][:10]))
+    if data["own_site_edges"]:
+        add("kinases acting on their own fitted site", "warning", len(data["own_site_edges"]), "such a kinase can explain its "
+            "site with the site's own series: " + ", ".join(e["target_id"] for e in data["own_site_edges"][:10]))
     if p.interactions.empty:
         add("fitted sites", "error", 1, "no site of input1 has a phosphorylation edge in the network")
     with_series = len(set(kinases) - set(p.missing_kinases))
@@ -443,6 +463,9 @@ def _sha256(path) -> str:
 
 #: File in the results folder with the series the model used (accessions, times in minutes, scaled as configured).
 FITTED_SERIES = "fitted_series.csv"
+#: What the baseline share is; copied into every result that has one.
+BASELINE_MEANING = ("prediction = b + (1 - b) * sum(alpha * activity), 0 <= b <= 1: b is the part of the site that stays at its "
+                    "reference level; alpha are the kinases' shares of the rest and sum to 1")
 #: What the signs of the weights mean; copied into every result.
 WEIGHT_SIGNS = {
     "alpha": "share of a site's signal assigned to a kinase: 0 <= alpha <= 1, sum 1 per site; never negative",
@@ -479,6 +502,15 @@ def _log_inputs(prepared, logger) -> None:
     for k in rec["values"]["series_without_baseline"]:
         logger.warning(f"input1 row {k!r} has no value at the baseline; not fitted")
     data = rec["kinase_data"]
+    for d in data["declared_drives"]:
+        logger.info(f"Kinase {d['kinase']} ({d['gene']}) has no data; its series is the declared drive ({d['kind']}, source "
+                    f"{d['source'] or 'not given'}), multiplied by {d['scale_factor']:g} to be 1 at {d['reference_min']:g} min")
+    if data["drives_not_used"]:
+        logger.warning(f"Declared drives not used, because the kinases have data: {', '.join(data['drives_not_used'])}. "
+                       "PhosKinTime uses the drive")
+    for e in data["own_site_edges"]:
+        logger.warning(f"Kinase {e['source_id']} acts on its own site {e['target_id']}, whose series is also part of the "
+                       "kinase's activity: a high weight there can be the site explaining itself")
     for k in data["kinases_without_data"]:
         logger.warning(f"Kinase {k['kinase']} ({k['gene']}) has no data; kinase_data_fallback = {data['fallback']!r} "
                        f"removes it from {len(k['lost_sites'])} site(s): {', '.join(k['lost_sites'])}")
@@ -500,7 +532,7 @@ def _dropped_sheet(prepared) -> pd.DataFrame:
                          "Gene Symbol": d["protein"].map(genes.get), "Kinase Symbol": d["kinase"].map(genes.get)})
 
 
-def _metadata_sheet(prepared, prior) -> pd.DataFrame:
+def _metadata_sheet(prepared, prior, baseline_share=False) -> pd.DataFrame:
     """The workbook's Metadata sheet: what the numbers are, where the network came from and under which licences."""
     rec, prov = prepared.record, prepared.record["network_provenance"]
     lic = prov["licences"]
@@ -513,9 +545,11 @@ def _metadata_sheet(prepared, prior) -> pd.DataFrame:
         "network_non_commercial": lic["non_commercial"], "network_no_redistribution": lic["no_redistribution"],
         "kinase_data_fallback": rec["kinase_data"]["fallback"],
         "kinases_without_data": "; ".join(k["kinase"] for k in rec["kinase_data"]["kinases_without_data"]) or "none",
+        "declared_drives": "; ".join(sorted(prepared.driven_kinases)) or "none",
         "sites_that_lost_a_kinase": len(rec["kinase_data"]["conditional_sites"]),
         "conditional_weights": rec["kinase_data"]["conditional_weights"],
         "score_used_as_weight": False, "alpha_sign": WEIGHT_SIGNS["alpha"], "beta_sign": WEIGHT_SIGNS["beta"],
+        "baseline_share": BASELINE_MEANING if baseline_share else "not fitted",
         "alpha_prior": "none" if prior is None else f"ptmlink probability, strength {prior.strength:g}",
     }
     if prior is not None:
@@ -617,7 +651,8 @@ def validate_study(folder, condition=None, config=None) -> ValidationReport:
         rows = [{"check": "study readable", "status": "error", "count": 1, "detail": str(exc)}]
         return ValidationReport(pd.DataFrame(rows), {}, pd.DataFrame(columns=["GeneID", "Psite", "reason"]))
     report = validate_inputs(study.input1, study.network, study.ids, "min", "linear_fc", None, settings.get("time_points"),
-                             kinase_data_fallback=settings.get("kinase_data_fallback"))
+                             kinase_data_fallback=settings.get("kinase_data_fallback"),
+                             kinase_drive=study.record["kinase_drive"])
     lost = [s for v in study.record["layers"].values() for s in v["series_without_baseline"]]
     rows = [{"check": "study readable", "status": "ok", "count": 0, "detail": f"condition {study.record['condition']}"},
             {"check": "study series without a baseline value", "status": "warning" if lost else "ok", "count": len(lost),
@@ -656,6 +691,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                                      convert_to_sparse, init_parameters, precompute_mappings)
     from kinopt.inputs import read_alpha_prior, site_id
     from kinopt.local.objfn.minfn import alpha_prior_penalty, weighted_loss_sums
+    from kinopt.local.optcon.baseline import BASELINE, HIGH_BASELINE, add_baseline, split_baseline
     from kinopt.local.optcon.construct import check_kinases
     from kinopt.local.utils.iodata import (copy_workbook_to_ode_data_dir, create_report, load_and_scale_data,
                                            organize_output_files)
@@ -675,7 +711,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
 
     inputs_used = _input_files(c)  # hashed before reading: the record names the bytes the run started from
     prepared = prepare_inputs(c.input1, c.network, c.ids, c.time_unit, c.value_type, c.baseline, c.time_points,
-                              kinase_data_fallback=c.kinase_data_fallback)
+                              kinase_data_fallback=c.kinase_data_fallback, kinase_drive=(study or {}).get("kinase_drive"))
     if prepared.interactions.empty:
         gone = f" of a kinase with data; without data: {', '.join(prepared.missing_kinases)}" if prepared.missing_kinases else ""
         raise InputError(f"no site of input1 has a phosphorylation edge in the network{gone}")
@@ -694,6 +730,8 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     # The series the model used: the readouts and the bundle are computed from this file.
     full_df.to_csv(out_dir / FITTED_SERIES, index=False)
     prepared.excluded_edges.to_csv(out_dir / "network_edges_not_fitted.csv", index=False)
+    if c.baseline_share:
+        full_df, interact_df = add_baseline(full_df, interact_df)
     P_initial, P_array = build_P_initial(full_df, interact_df)
     control_protein = _control_protein(c.control_protein, {g for g, _ in P_initial}, genes)
     K_index, K_array, _ = build_K_data(full_df, interact_df, c.kinase_data_fallback == "error")
@@ -737,14 +775,34 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         legacy_scale=scale if c.loss_version == 1 else None)
 
     export_outcomes_to_csv(outcomes, out_dir / "multistart_summary.csv")
-    export_params_npz(outcomes, out_dir / "multistart_params.npz")
+    # What is reported: the fitted parameters; with a baseline, the kinases' shares of the rest, and b on its own.
+    sites, kinases, alpha_counts, n_alpha, x_out, baseline = P_initial, unique_kinases, gene_kinase_counts, total_alpha, x, None
+    if c.baseline_share:
+        def split(p):
+            return split_baseline(p, gene_kinase_counts, total_alpha, unique_kinases, kinase_beta_starts)
+        all_params, all_shares = split(np.stack([o.optimized_params for o in outcomes]))
+        export_params_npz(outcomes, out_dir / "multistart_params.npz", all_params, all_shares)
+        (x_out,), (b_sites,) = split(x)
+        baseline = dict(zip(P_initial, map(float, b_sites)))
+        sites = {key: {**v, "Kinases": v["Kinases"][:-1]} for key, v in P_initial.items()}
+        kinases = [k for k in unique_kinases if k != BASELINE]
+        alpha_counts, n_alpha = gene_kinase_counts - 1, total_alpha - len(P_initial)
+    else:
+        export_params_npz(outcomes, out_dir / "multistart_params.npz")
     if c.plots:
         plot_multistart_summary_runtime_overlay(out_dir / "multistart_summary.csv",
                                                 out_path=out_dir / "multistart_fun_vs_rank_runtime.png",
                                                 figsize=(8, 8))
 
-    alpha_values, beta_values = extract_parameters(P_initial, gene_kinase_counts, total_alpha, unique_kinases,
-                                                   K_index, x)
+    alpha_values, beta_values = extract_parameters(sites, alpha_counts, n_alpha, kinases, K_index, x_out)
+    # How each beta came about: a kinase with one series has beta = 1 by the constraint, not from the data.
+    driven = prepared.driven_kinases
+    beta_status = {k: "declared_drive" if k in driven else "fixed_single_series" if len(K_index[k]) == 1 else "fitted"
+                   for k in kinases}
+    high_sites = [key for key, b in (baseline or {}).items() if b > HIGH_BASELINE]
+    for g, p in high_sites:
+        logger.warning(f"Site {g} {p}: the baseline share is {baseline[(g, p)]:.3f}; the site hardly follows its kinases, so "
+                       "their shares mean little")
     P_est, residuals, mse, rmse, mae, mape, r2 = compute_metrics(
         x, P_init_dense, t_max, gene_alpha_starts, gene_kinase_counts, gene_kinase_idx, total_alpha,
         kinase_beta_starts, kinase_beta_counts, K_data, K_indices, K_indptr,
@@ -759,7 +817,8 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     output_results(P_initial, P_init_dense, P_est, residuals, alpha_values, beta_values, result, mse, rmse, mae,
                    mape, r2, loss_type=c.loss_type, out_file=workbook, out_dir=out_dir,
                    time_points=np.asarray(c.time_points), plots=c.plots, genes=genes,
-                   conditional=prepared.conditional_sites,
+                   conditional=prepared.conditional_sites, beta_status=beta_status,
+                   baseline=baseline, high_baseline=set(high_sites),
                    summary_extra={"Prediction transform": c.prediction_transform, "Method": c.method,
                                   "Loss version": c.loss_version,
                                   "Sites with a negative prediction": int(pred_check["negative"].sum()),
@@ -772,9 +831,9 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     param_labels = [""] * len(x)
     for (g, p), ks in labels[0].items():
         for k, i in ks.items():
-            param_labels[int(i)] = f"alpha {g} {p} {k}"
+            param_labels[int(i)] = f"baseline {g} {p}" if k == BASELINE else f"alpha {g} {p} {k}"
     for (k, p), i in labels[1].items():
-        param_labels[int(i)] = f"beta {k} {'(protein)' if pd.isna(p) else p}"
+        param_labels[int(i)] = "constant series" if k == BASELINE else f"beta {k} {'(protein)' if pd.isna(p) else p}"
     eq_labels = [f"sum alpha {g} {p}" for g, p in P_initial] + [f"sum beta {k}" for k in unique_kinases]
     A, b = constraint_matrix(constraints, len(x))
     grad = np.asarray(jax.grad(obj_fun)(jax.numpy.asarray(x)))
@@ -792,7 +851,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         pred_check["Gene Symbol"] = [genes.get(g) for g, _ in P_initial]
         pred_check.to_excel(writer, sheet_name="Prediction Check", index=False)
         _dropped_sheet(prepared).to_excel(writer, sheet_name="Dropped Kinase Edges", index=False)
-        _metadata_sheet(prepared, prior).to_excel(writer, sheet_name="Metadata", index=False)
+        _metadata_sheet(prepared, prior, c.baseline_share).to_excel(writer, sheet_name="Metadata", index=False)
     for report in (kkt, kkt_est):
         logger.info("KKT diagnostics (" + report.source + " multipliers): " + "; ".join(
             f"{r.condition} {r.residual:.3g} ({'pass' if r.passed else 'fail'})"
@@ -821,6 +880,9 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted({*prepared.series["GeneID"], *prepared.dropped_edges["kinase"]}) if a in genes},
         "loss": loss_record(c.loss_type, c.loss_version),
+        "baseline_share": {"fitted": False} if baseline is None else {
+            "fitted": True, "meaning": BASELINE_MEANING, "high_above": HIGH_BASELINE,
+            "high_sites": [site_id(g, p) for g, p in high_sites]},
         "control_protein": control_protein,
         "weight_signs": WEIGHT_SIGNS,
         "alpha_prior": None if prior is None else {**prior.record, "means": [None if m != m else m for m in prior.mean.tolist()]},

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from kinopt.inputs.drive import KINDS, covers, drive_series
 from kinopt.inputs.ids import ENTITY_KEY, InputError, entity_key, parse_id, parse_psite, read_ids, read_table
 from kinopt.inputs.network import Network, classify_edges, read_network
 from kinopt.inputs.values import to_linear_fc, value_type_name
@@ -29,7 +30,8 @@ class PreparedInputs:
 
     Attributes:
         series (DataFrame): ``GeneID`` (UniProt accession), ``Psite`` (``S_15``, NaN for the protein) and one column
-            of linear fold changes per time, named by the time in minutes. input1's row order.
+            of linear fold changes per time, named by the time in minutes. input1's row order, then one row (NaN
+            ``Psite``) per kinase whose series is its declared drive.
         interactions (DataFrame): ``GeneID``, ``Psite`` and ``Kinase`` (list of accessions, sorted) per fitted site,
             in the order of ``series``.
         time_points (list[float]): The times in minutes.
@@ -37,7 +39,7 @@ class PreparedInputs:
         excluded_edges (DataFrame): The enzyme->site edges that are not fitted: ``source_id``, ``target_id``,
             ``sign``, ``source_db``, ``reason``.
         skipped (DataFrame): Sites not fitted because of kinases without data (``GeneID``, ``Psite``, ``reason``).
-        missing_kinases (list): Kinases of measured sites without any series.
+        missing_kinases (list): Kinases of measured sites without any series (a declared drive is one).
         dropped_edges (DataFrame): The kinase-site pairs that `kinase_data_fallback` removed: ``kinase``, ``protein``,
             ``psite``, ``kinase_has_data``, ``site_fitted`` and ``remaining_kinases`` (joined by ``;``, None if none).
         network (Network): The network read.
@@ -55,6 +57,11 @@ class PreparedInputs:
     network: Network
     record: dict = field(default_factory=dict)
     dropped_edges: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=DROPPED_COLUMNS))
+
+    @property
+    def driven_kinases(self) -> set:
+        """The kinases whose series is their declared drive."""
+        return {d["kinase"] for d in self.record["kinase_data"]["declared_drives"]}
 
     @property
     def conditional_sites(self) -> set:
@@ -193,11 +200,12 @@ def read_series(input1, ids, time_unit, value_type, baseline=None, time_points=N
 
 
 def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, time_points=None,
-                   estimate_missing_kinases=None, kinase_data_fallback=None) -> PreparedInputs:
+                   estimate_missing_kinases=None, kinase_data_fallback=None, kinase_drive=None) -> PreparedInputs:
     """Read every input and select the edges and sites to fit.
 
     A site is fitted if it has a series in input1 and at least one phosphorylation edge. A kinase has data if input1
-    has its protein or any of its sites. ``kinase_data_fallback`` decides about the others: ``drop`` removes their
+    has its protein or any of its sites. A kinase without data but with a declared drive gets the drive as its series.
+    ``kinase_data_fallback`` decides about the others: ``drop`` removes their
     edges (a site left without a kinase is not fitted), ``drop_sites`` removes their whole sites, and ``error`` keeps
     them for the caller, which stops on ``missing_kinases``.
 
@@ -206,6 +214,7 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
         network (str | Path): A ``ptmweave-network/1`` folder.
         estimate_missing_kinases (bool | None): Deprecated name, see `resolve_kinase_data_fallback`.
         kinase_data_fallback (str | None): ``drop`` (default), ``error`` or ``drop_sites``.
+        kinase_drive (dict | None): The study's declared drive (`kinopt.inputs.drive.find_drive`).
 
     Returns:
         PreparedInputs: The model's tables and their record.
@@ -227,7 +236,13 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
 
     proteins = set(series["GeneID"])
     usable = edges["reason"].isna()
-    without = usable & ~edges["source_id"].isin(proteins)
+    drives = {}
+    for k in sorted(set(edges.loc[usable, "source_id"]) - proteins):
+        if covers(kinase_drive, k):
+            drives[k] = drive_series(kinase_drive, k, minutes)
+    unused = sorted(k for k in set(edges.loc[usable, "source_id"]) & proteins
+                    if covers(kinase_drive, k) and kinase_drive["kind"] in KINDS)
+    without = usable & ~edges["source_id"].isin(proteins | set(drives))
     missing = sorted(edges.loc[without, "source_id"].unique())
     before = edges.loc[usable, ["source_id", "target_id"]].drop_duplicates()
     if fallback == "drop":
@@ -241,17 +256,28 @@ def prepare_inputs(input1, network, ids, time_unit, value_type, baseline=None, t
                                 columns=["GeneID", "Psite", "Kinase"])
     genes = {**net.genes, **genes}
     dropped, skipped, record["kinase_data"] = _kinase_data(fallback, before, kinases, missing, measured, genes,
-                                                            series)
+                                                            series, set(drives))
+    record["kinase_data"].update(
+        declared_drives=[{"kinase": k, "gene": genes.get(k), "kind": kinase_drive["kind"],
+                          "source": str(kinase_drive.get("source") or "") or None, "scale_factor": factor,
+                          "reference_min": kinase_drive["reference_min"], "values": values}
+                         for k, (values, factor) in drives.items()],
+        drives_not_used=unused,
+        own_site_edges=[{"source_id": k, "target_id": s} for s in sorted(kinases) for k in kinases[s] if measured[s][0] == k])
+    if drives:
+        rows = pd.DataFrame([(k, np.nan, *values) for k, (values, _) in drives.items()], columns=series.columns)
+        series = pd.concat([series, rows], ignore_index=True)
     record["network_provenance"] = _provenance(net, edges, used)
     excluded = edges[(edges["edge_type"] == "enzyme->site") & edges["reason"].notna()]
     excluded = excluded[["source_id", "target_id", "sign", "source_db", "reason"]].reset_index(drop=True)
     return PreparedInputs(series, interactions, minutes, genes, excluded, skipped, missing, net, record, dropped)
 
 
-def _kinase_data(fallback, before, kinases, missing, measured, genes, series):
+def _kinase_data(fallback, before, kinases, missing, measured, genes, series, driven):
     """What the fallback did: the dropped pairs, the sites not fitted, and the record for the results.
 
-    ``before`` has the kinase-site pairs without the fallback, ``kinases`` the kinases left per fitted site.
+    ``before`` has the kinase-site pairs without the fallback, ``kinases`` the kinases left per fitted site,
+    ``driven`` the kinases without data that have a declared drive.
     """
     protein = set(series.loc[series["Psite"].isna(), "GeneID"])
     sites = set(series.loc[series["Psite"].notna(), "GeneID"])
@@ -278,7 +304,7 @@ def _kinase_data(fallback, before, kinases, missing, measured, genes, series):
         "kinases_with_data": [
             {"kinase": k, "gene": genes.get(k),
              "data": "both" if k in protein and k in sites else "protein" if k in protein else "phosphosites"}
-            for k in sorted(set(before["source_id"]) - set(missing))],
+            for k in sorted(set(before["source_id"]) - set(missing) - driven)],
         "kinases_without_data": [
             {"kinase": k, "gene": genes.get(k), "lost_sites": sorted(before.loc[before["source_id"] == k, "target_id"])}
             for k in (missing if fallback != "error" else [])],

@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from kinopt.inputs.drive import find_drive
 from kinopt.inputs.ids import _ISOFORM, InputError, blank, parse_id, read_ids
 from kinopt.inputs.network import sha256
 from kinopt.inputs.values import value_type_name
@@ -460,6 +461,11 @@ def read_study(folder, condition=None) -> Study:
             raise InputError(f"study: the times differ: sheet {first!r} has {show(grid)} min and sheet {sheet!r} has {show(t)} "
                              "min. KinOpt fits both together on one set of times and does not interpolate; give both sheets "
                              "the same times, or run KinOpt with separate files")
+    # The time at which the data are 1: the sites' declared baseline, else the first time.
+    reference = layers["phospho"][1]
+    reference = grid[0] if reference["baseline"] in (None, "first") else \
+        reference["baseline"] * unit_factor(reference["time_unit"])
+    drive = find_drive(_toml(mechanism).get("inputs"), reference) if mechanism else None
     parts = [p.rename(columns=dict(zip(t, map(format_time, grid)))) for p, t in zip(parts, times.values())]
     both = pd.concat(parts, ignore_index=True)
     split = [(None,) * 4 if blank(i) else parse_id(i) for i in both["id"]]
@@ -472,7 +478,7 @@ def read_study(folder, condition=None) -> Study:
     record = {"name": str(st.get("name") or root.name), "folder": str(root), "condition": condition,
               "conditions": conditions, "layers": record_layers, "replicates": "mean of the linear fold changes",
               "ids_from": f"ptm_id, then {IDS}" if table is not None else "ptm_id, then the accession in protein",
-              "network": network_record, "files_sha256": {p.relative_to(root).as_posix(): sha256(p) for p in files}}
+              "kinase_drive": drive, "network": network_record, "files_sha256": {p.relative_to(root).as_posix(): sha256(p) for p in files}}
     return Study(root, both[["entity", *map(format_time, grid)]], ids, network, record)
 
 

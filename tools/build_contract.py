@@ -2,8 +2,8 @@
 """Write the run-bundle contract (maintainer tool, not shipped in the package as code).
 
 Writes ``manifest.schema.json`` and ``tables.json`` in phoskintime-vis's contract format to both
-``kinopt/bundle/contract/1.1/`` (packaged; read by the bundle writer and ``kinopt bundle --check``) and
-``contracts/kinopt/1.1/`` (published). A test checks that the two copies are identical. Also regenerates the
+``kinopt/bundle/contract/1.2/`` (packaged; read by the bundle writer and ``kinopt bundle --check``) and
+``contracts/kinopt/1.2/`` (published). A test checks that the two copies are identical. Also regenerates the
 table reference in ``docs/Documentation/bundle.md``.
 
 Usage:
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "1.1"  # 1.0 is frozen: its files are not regenerated
+VERSION = "1.2"  # 1.0 and 1.1 are frozen: their files are not regenerated
 S, I, F, B = "string", "int64", "float64", "bool"
 
 
@@ -36,13 +36,18 @@ TABLES = {
     # ----------------------------------------------------------------------------------------- core
     "edge_weights": {"core": True, "description": "Fitted kinase weights α: one row per (site, kinase) edge. "
                      "α ∈ [0, 1] and Σ_k α = 1 per site.",
-                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge"), CONDITIONAL]},
+                     "columns": SITE + [c("kinase", S), c("alpha", F, description="α of the edge"), CONDITIONAL,
+                                        c("baseline_share", F, True, description="b of the site: the part that stays at its reference "
+                                          "level; α are the shares of the rest. Null if no baseline was fitted"),
+                                        c("baseline_high", B, True, description="b is above 0.95, so the α of the site mean little")]},
     "regulator_weights": {"core": True, "description": "Fitted kinase-component weights β: one row per input1 row "
                           "of each kinase (component null = the protein row). Σ β = 1 per kinase.",
                           "columns": [c("kinase", S), c("component", S, True,
                                                          description="phosphosite of the kinase; null = protein row"),
                                       c("beta", F), c("lower", F, description="lower bound of β"),
-                                      c("upper", F, description="upper bound of β")]},
+                                      c("upper", F, description="upper bound of β"),
+                                      c("beta_status", S, description="fitted; fixed_single_series: β = 1 because the "
+                                        "kinase has one series; declared_drive: that series is the study's declared drive")]},
     "observed": {"core": True, "description": "Observed site series (the fitted sites' series as linear fold changes, as "
                  "fitted), tidy.",
                  "columns": [c("entity", S, description="protein"), c("site", S, True, description="phosphosite"),
@@ -180,7 +185,9 @@ TABLES["excluded_edges"] = {
     "description": "The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), "
                    "sign_unknown, not_phospho, site_not_measured, kinase_without_data or site_with_unmeasured_kinase. Absent when the network "
                    "may not be redistributed.",
-    "columns": [c("source_id", S), c("target_id", S), c("sign", I), c("source_db", S), c("reason", S)]}
+    "columns": [c("source_id", S), c("target_id", S), c("sign", I), c("source_db", S), c("reason", S),
+                c("source_gene", S, True, description="gene symbol of the enzyme, for display only"),
+                c("target_gene", S, True, description="gene symbol of the site's protein, for display only")]}
 
 
 TABLES["dropped_kinase_edges"] = {
@@ -218,7 +225,7 @@ LICENCES = {"type": "object", "required": ["licences", "non_commercial", "no_red
                            "non_commercial": {"type": "boolean"}, "no_redistribution": {"type": "boolean"}}}
 COUNTS = {"type": "integer", "minimum": 0}
 IDS = {"type": "array", "items": {"type": "string"}}
-# The fields added in 1.1.
+# The fields added in 1.1, and in 1.2 (baseline_share; declared_drives, drives_not_used and own_site_edges of kinase_data).
 ECOSYSTEM = {
     "identifiers": {"type": "object", "required": ["scheme", "unresolved"], "properties": {
         "scheme": {"type": "string", "const": "ptmweave"}, "key": {"type": "string"}, "resolved": COUNTS,
@@ -253,7 +260,7 @@ ECOSYSTEM = {
         "time_weights": {"type": "string"}}},
     "kinase_data": {"type": "object", "required": [
         "fallback", "has_data", "kinases_with_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
-        "sites_dropped", "conditional_weights"], "properties": {
+        "sites_dropped", "conditional_weights", "declared_drives", "drives_not_used", "own_site_edges"], "properties": {
         "fallback": {"type": "string", "enum": ["drop", "error", "drop_sites"]}, "has_data": {"type": "string"},
         "kinases_with_data": {"type": "array", "items": {
             "type": "object", "required": ["kinase", "gene", "data"],
@@ -268,7 +275,21 @@ ECOSYSTEM = {
         "conditional_sites": {"type": "array", "items": {
             "type": "object", "required": ["site_id", "lost_kinases", "remaining_kinases"],
             "properties": {"site_id": {"type": "string"}, "lost_kinases": IDS, "remaining_kinases": IDS}}},
-        "sites_without_kinase": IDS, "sites_dropped": IDS, "conditional_weights": {"type": "string"}}},
+        "sites_without_kinase": IDS, "sites_dropped": IDS, "conditional_weights": {"type": "string"},
+        "declared_drives": {"type": "array", "description": "kinases without data whose series is the study's declared drive",
+                            "items": {"type": "object", "required": ["kinase", "gene", "kind", "source", "scale_factor",
+                                                                     "reference_min", "values"], "properties": {
+            "kinase": {"type": "string"}, "gene": {"type": ["string", "null"]},
+            "kind": {"type": "string", "enum": ["expr", "table", "pchip"]}, "source": {"type": ["string", "null"]},
+            "scale_factor": {"type": "number"}, "reference_min": {"type": "number"},
+            "values": {"type": "array", "items": {"type": "number"}}}}},
+        "drives_not_used": {**IDS, "description": "kinases with a declared drive and data: the data were used"},
+        "own_site_edges": {"type": "array", "description": "fitted edges of a kinase onto its own site", "items": {
+            "type": "object", "required": ["source_id", "target_id"],
+            "properties": {"source_id": {"type": "string"}, "target_id": {"type": "string"}}}}}},
+    "baseline_share": {"type": "object", "required": ["fitted"], "properties": {
+        "fitted": {"type": "boolean"}, "meaning": {"type": "string"}, "high_above": {"type": "number"},
+        "high_sites": IDS}},
     "weight_signs": {"type": "object", "required": ["alpha", "beta"],
                      "properties": {"alpha": {"type": "string"}, "beta": {"type": "string"}}},
     "alpha_prior": {"type": ["object", "null"], "required": ["source", "score_kind", "strength", "licences"],
@@ -284,8 +305,8 @@ ECOSYSTEM = {
 SHA = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 MANIFEST_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://github.com/bibymaths/KinOpt/contracts/kinopt/1.1/manifest.schema.json",
-    "title": "KinOpt run bundle manifest, bundle_schema 1.1",
+    "$id": "https://github.com/bibymaths/KinOpt/contracts/kinopt/1.2/manifest.schema.json",
+    "title": "KinOpt run bundle manifest, bundle_schema 1.2",
     "type": "object",
     "required": ["bundle_schema", "bundle_id", "created_utc", "producer", "workflows", "model", "config",
                  "config_sha256", "parameter_order_sha256", "seeds", "inputs", "files", "missing", "skipped",

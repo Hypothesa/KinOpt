@@ -48,7 +48,7 @@ def test_the_series_are_those_of_the_sheets():
 
 
 def test_the_second_study_reports_every_kind_of_kinase(tmp_path):
-    """Shared sites; kinases with every kind of data, and two without (one has a declared drive)."""
+    """Shared sites; kinases with every kind of data, and two without, of which one has a declared drive."""
     from kinopt import api
     study = shutil.copytree(STUDY.with_name("ecosystem_study_2"), tmp_path / "study")
     result = api.run_study(study, plots=False, fit_analysis=False, report=False, n_jobs=1)
@@ -58,15 +58,21 @@ def test_the_second_study_reports_every_kind_of_kinase(tmp_path):
     a, b = "Z9ZZG1", "Z9ZZG4"
     assert {x["kinase"]: x["data"] for x in data["kinases_with_data"]} == {k[1]: "both", k[2]: "protein", k[3]: "phosphosites"}
     assert {x["kinase"]: x["lost_sites"] for x in data["kinases_without_data"]} == {
-        k[4]: [f"{a}-S-30-phospho", f"{b}-S-15-phospho"], k[5]: [f"{a}-Y-40-phospho", f"{b}-T-25-phospho"]}
+        k[4]: [f"{a}-S-30-phospho", f"{b}-S-15-phospho"]}
+    drive, = data["declared_drives"]
+    assert (drive["kinase"], drive["kind"], drive["scale_factor"]) == (k[5], "expr", 1.0)
+    times = json.loads((result.results_dir / "run_config.json").read_text())["config"]["time_points"]
+    curve = 1 + 0.9 * np.array(times) / 90 * np.exp(1 - np.array(times) / 90)
+    np.testing.assert_allclose(drive["values"], curve, rtol=1e-12)
     assert {x["site_id"]: x["remaining_kinases"] for x in data["conditional_sites"]} == {
-        f"{a}-S-30-phospho": [k[2]], f"{a}-Y-40-phospho": [k[1], k[2]]}
-    assert data["sites_without_kinase"] == [f"{b}-S-15-phospho", f"{b}-T-25-phospho"]
+        f"{a}-S-30-phospho": [k[2]]}
+    assert data["sites_without_kinase"] == [f"{b}-S-15-phospho"]
     weights = pd.read_excel(result.workbook, sheet_name="Alpha Values").set_index(["Site ID", "Kinase"])
-    assert set(weights.index[weights["Conditional"]].get_level_values(0)) == {f"{a}-S-30-phospho", f"{a}-Y-40-phospho"}
-    # The shares behind the invented curves, on the sites whose kinases all have data (KNOWN_ISSUES.md, KO1).
+    assert set(weights.index[weights["Conditional"]].get_level_values(0)) == {f"{a}-S-30-phospho"}
+    # The shares behind the invented curves, on the sites whose kinases all have a series.
     true = {f"{a}-S-10-phospho": {1: 0.7, 2: 0.3}, f"{a}-T-20-phospho": {1: 0.4, 3: 0.6},
-            f"{b}-S-35-phospho": {1: 0.5, 2: 0.2, 3: 0.3}}
+            f"{b}-S-35-phospho": {1: 0.5, 2: 0.2, 3: 0.3}, f"{a}-Y-40-phospho": {1: 0.4, 2: 0.2, 5: 0.4},
+            f"{b}-T-25-phospho": {5: 1.0}}
     for site, shares in true.items():
         for i, share in shares.items():
-            assert weights.loc[(site, k[i]), "Alpha"] == pytest.approx(share, abs=0.05), (site, i)
+            assert weights.loc[(site, k[i]), "Alpha"] == pytest.approx(share, abs=0.01), (site, i)

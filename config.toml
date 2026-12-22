@@ -60,6 +60,9 @@ loss_version = 2
 # drop (only that kinase; the site's other weights are flagged) | error (stop) | drop_sites (drop its sites)
 kinase_data_fallback = "drop"
 
+# Also fit a baseline share b per site (a part that does not change; b + sum of its alpha = 1). Needs scaling_method = "none"
+baseline_share = false
+
 # Scaling options:
 # min_max | log | temporal | segmented | slope | cumulative | none
 scaling_method = "none"

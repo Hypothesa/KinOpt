@@ -145,6 +145,8 @@ Fitted kinase weights α: one row per (site, kinase) edge. α ∈ \[0, 1] and Σ
 | `kinase` | string | no |  |  |
 | `alpha` | float64 | no |  | α of the edge |
 | `conditional` | bool | no |  | true: the site lost a kinase without data, so its α are conditional on the drop (manifest kinase_data.conditional_weights) |
+| `baseline_share` | float64 | yes |  | b of the site: the part that stays at its reference level; α are the shares of the rest. Null if no baseline was fitted |
+| `baseline_high` | bool | yes |  | b is above 0.95, so the α of the site mean little |
 | `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
 | `gene` | string | yes |  | gene symbol of the protein, for display only |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
@@ -161,6 +163,7 @@ Fitted kinase-component weights β: one row per input1 row of each kinase (compo
 | `beta` | float64 | no |  |  |
 | `lower` | float64 | no |  | lower bound of β |
 | `upper` | float64 | no |  | upper bound of β |
+| `beta_status` | string | no |  | fitted; fixed_single_series: β = 1 because the kinase has one series; declared_drive: that series is the study's declared drive |
 | `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
 | `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 | `site_id` | string | yes |  | canonical id of the kinase's own site; null for its protein row |
@@ -601,6 +604,8 @@ The network's enzyme->site edges that were not fitted, with the reason: phosphat
 | `sign` | int64 | no |  |  |
 | `source_db` | string | no |  |  |
 | `reason` | string | no |  |  |
+| `source_gene` | string | yes |  | gene symbol of the enzyme, for display only |
+| `target_gene` | string | yes |  | gene symbol of the site's protein, for display only |
 
 ### `tables/dropped_kinase_edges.parquet`
 

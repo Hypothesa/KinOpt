@@ -1,4 +1,4 @@
-"""The run-bundle contract (``contracts/kinopt/1.1``; 1.0 bundles are still checked) and the bundle check.
+"""The run-bundle contract (``contracts/kinopt/1.2``; 1.0 and 1.1 bundles are still checked) and the bundle check.
 
 The contract has the format of phoskintime-vis's ``contracts/<producer>/<version>/``: ``manifest.schema.json``
 (JSON Schema 2020-12 for ``manifest.json``) and ``tables.json`` (tables, columns, dtypes, nullability, units). The
@@ -18,10 +18,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 #: Version of the bundle schema written by this KinOpt version.
-BUNDLE_SCHEMA = "1.1"
+BUNDLE_SCHEMA = "1.2"
 #: Versions `check_bundle` checks, each against its own contract.
-SUPPORTED_SCHEMAS = ("1.0", "1.1")
-#: Folder of the packaged contract (the published copy is contracts/kinopt/1.1 in the repository).
+SUPPORTED_SCHEMAS = ("1.0", "1.1", "1.2")
+#: Folder of the packaged contract (the published copy is contracts/kinopt/1.2 in the repository).
 CONTRACT_DIR = Path(__file__).resolve().parent / "contract" / BUNDLE_SCHEMA
 
 
