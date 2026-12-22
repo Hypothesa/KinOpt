@@ -6,13 +6,16 @@ under [Run bundle](../bundle.md).
 
 ## What breaks without a change
 
-A reader that accepts schema major 1 opens a 1.1 bundle: no table or column of 1.0 is gone. But `protein`, `kinase`,
-`entity` and the labels built from them now hold UniProt accessions, so plots would show `P04637` where they showed `TP53`.
-A reader that compares `bundle_schema` with `"1.0"` refuses the bundle.
+Nothing stops it from opening: kinopt-vis checks a newer minor against its 1.0 schema with the version replaced, and a 1.1
+manifest passes that schema (checked with KinOpt's own validator, not in kinopt-vis itself). It shows its "newer than this
+viewer knows" notice and ignores the new parts.
+
+What changes for the user is the names: `protein`, `kinase`, `entity` and the labels built from them now hold UniProt
+accessions, so plots show `P04637` where they showed `TP53`. Licence limits are not shown at all.
 
 ## Proposed changes
 
-1. **Accept 1.0 and 1.1.** Check each against its own `tables.json`; ignore unknown columns, tables and manifest fields.
+1. **Know 1.1.** Vendor its schema and check 1.0 and 1.1 each against its own `tables.json`; ignore unknown columns, tables and manifest fields.
 2. **Names.** Show `gene` and `kinase_gene`, with the accession or `site_id` in the tooltip and in exports. Join and filter
    on the ids only, because two proteins can share a symbol. Where the symbol is null, show the accession.
 3. **Times.** Read the tables' `time` (minutes) and place points at their real spacing. Offer `time.time_unit` for the

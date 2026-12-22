@@ -3,7 +3,7 @@
 ``write_example(folder)`` (or ``kinopt example <folder>``) writes ``data/input1.csv`` (time series of three kinases
 and three substrates), ``data/ids.csv`` (their canonical ids, in the layout of ``ptmweave map --key``),
 ``data/network/`` (a ``ptmweave-network/1`` folder) and a ``config.toml`` with few starts, so a full run takes
-seconds. Everything is **invented**: the accessions and genes do not exist and the values are random numbers in
+seconds. Everything is **invented**: the accessions were not in UniProt on 2026-12-22, the genes do not exist and the values are random numbers in
 [0.5, 2] from a fixed seed. They illustrate the file formats, not biology. No data file is shipped.
 """
 from __future__ import annotations
@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 
 #: Invented accession per invented gene: kinases ZK, AK, MK, a phosphatase PP and substrates SUB1-SUB3.
-ACCESSIONS = {"ZK": "Q9ZZK1", "AK": "Q9ZZK2", "MK": "Q9ZZK3", "PP": "Q9ZZP1", "SUB1": "Q9ZZS1", "SUB2": "Q9ZZS2",
-              "SUB3": "Q9ZZS3"}
+ACCESSIONS = {"ZK": "Z9ZZK4", "AK": "Z9ZZK5", "MK": "Z9ZZK6", "PP": "Z9ZZP2", "SUB1": "Z9ZZS1", "SUB2": "Z9ZZS2",
+              "SUB3": "Z9ZZS3"}
 #: Rows of input1. Psite None is a protein row.
 _SERIES_ROWS = [("ZK", None), ("ZK", "S_1"), ("ZK", "T_2"), ("AK", None), ("MK", None), ("MK", "Y_5"),
                 ("SUB1", "S_10"), ("SUB2", "S_20"), ("SUB3", "T_30")]
