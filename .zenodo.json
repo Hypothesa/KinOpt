@@ -2,7 +2,7 @@
   "title": "KinOpt: optimization-based estimation of cumulative kinase effects on substrate phosphorylation",
   "description": "KinOpt (kinase–substrate network optimisation for phosphoproteomics; not the chemical-kinetics package of the same name). KinOpt estimates the cumulative effect of kinases on the phosphorylation of their substrate sites from phosphoproteomics time series, including the effect of a kinase's own phosphorylation on its activity. For every site it fits how much each of its kinases contributes (alpha, summing to one per site), and for every kinase how its protein and site series combine into its activity (beta, summing to one per kinase), by constrained optimization with SciPy SLSQP and a seeded multistart. KinOpt was split out of PhosKinTime, which uses its results.",
   "upload_type": "software",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "access_right": "open",
   "license": "BSD-3-Clause",
   "language": "eng",

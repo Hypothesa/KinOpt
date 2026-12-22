@@ -39,3 +39,13 @@ def test_v0_12_0_notes_state_the_loss_defect_and_the_breaking_changes():
         assert needle in sections["Breaking changes"], needle
     for version in ("v0.10.0", "v0.11.0"):
         assert "Known defect in this version" in (NOTES.parent / f"{version}.md").read_text()
+
+
+def test_v0_12_1_notes_say_which_results_change():
+    text = (NOTES.parent / "v0.12.1.md").read_text()
+    sections = dict(re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.M | re.S))
+    changed = next(v for k, v in sections.items() if k.startswith("Results can change"))
+    for needle in ("kinase_drive", "Run such studies again", "reference time", "kinopt_activity"):
+        assert needle in changed, needle
+    for needle in ("beta_status", "baseline_share", "schema 1.2"):
+        assert needle in sections["New"], needle
