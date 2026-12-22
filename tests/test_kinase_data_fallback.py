@@ -69,7 +69,11 @@ def test_drop_keeps_the_site_with_its_other_kinases(tmp_path):
     alpha = starts[starts["parameter"] == "alpha"]
     assert set(alpha.loc[alpha["conditional"].astype(bool), "site_id"]) == {SITE["SUB1"], SITE["SUB3"]}
     assert starts.loc[starts["parameter"] == "beta", "conditional"].isna().all()
-    assert len(bundle_table(result.bundle, "dropped_kinase_edges")) == 2
+    dropped = bundle_table(result.bundle, "dropped_kinase_edges")
+    assert len(dropped) == 2
+    # the symbol of a kinase without any series comes from the network
+    assert dropped["kinase_gene"].tolist() == ["AK", "AK"] == [k["gene"] for k in data["kinases_without_data"]] * 2
+    assert sorted(dropped["gene"]) == ["SUB1", "SUB3"]
 
     # the fit is the one of a network that never had these edges
     other = study_without(tmp_path, "AK", name="other")

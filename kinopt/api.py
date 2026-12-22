@@ -819,7 +819,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         "inputs": inputs_used,
         **prepared.record,
         **({} if study is None else {"study": study}),
-        "genes": {a: genes[a] for a in sorted(set(prepared.series["GeneID"])) if a in genes},
+        "genes": {a: genes[a] for a in sorted({*prepared.series["GeneID"], *prepared.dropped_edges["kinase"]}) if a in genes},
         "loss": loss_record(c.loss_type, c.loss_version),
         "control_protein": control_protein,
         "weight_signs": WEIGHT_SIGNS,
