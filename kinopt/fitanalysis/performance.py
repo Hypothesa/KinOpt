@@ -21,7 +21,7 @@ def optimization_performance(file_path=None, out_dir=None):
     - per-gene PCA and t-SNE plots of the standardized α and β values (`plot_pca`);
     - parameter distribution and residual plots (`additional_plots`);
     - `kinase_substrate.csv` with columns KinaseID, TargetID, KinaseActivity (the α value) and
-      PhosphoSiteID (the phosphosite with underscores removed);
+      PhosphoSiteID (the phosphosite with underscores removed), and the canonical 'Site ID' with the gene symbols;
     - `sankey.html`, a Sankey diagram of kinase to substrate α weights (`create_sankey_from_network`);
     - `top_connections.csv`, the 20 largest α connections (`important_connections`).
 
@@ -58,7 +58,7 @@ def optimization_performance(file_path=None, out_dir=None):
     })
     # Removing underscores in the 'PhosphoSiteID' column
     ks['PhosphoSiteID'] = ks['PhosphoSiteID'].str.replace('_', '', regex=False)
-    ks = ks[['KinaseID', 'TargetID', 'KinaseActivity', 'PhosphoSiteID']]
+    ks = ks[['KinaseID', 'TargetID', 'KinaseActivity', 'PhosphoSiteID', 'Site ID', 'Gene Symbol', 'Kinase Symbol']]
     ks.to_csv(f'{output_dir}/kinase_substrate.csv')
     create_sankey_from_network(output_dir, data, "Phosphorylation Connections")
     important_connections(output_dir, data)

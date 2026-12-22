@@ -36,3 +36,19 @@ def test_no_copying_into_kinopt_or_tfopt_data():
     assert not hasattr(cleanup, "move_processed_files")
     source = Path(cleanup.__file__).read_text()
     assert '"tfopt"' not in source and '"kinopt" / "data"' not in source
+
+
+def test_series_columns_are_named_by_the_declared_times(monkeypatch):
+    import pytest
+    pivot = pd.DataFrame([[1.0, 2.0, 3.0]], columns=[0, 1, 2])
+    monkeypatch.setattr(cleanup, "ms_times", lambda: [0, 0.5, 60])
+    assert cleanup.time_names(pivot) == {0: "0", 1: "0.5", 2: "60"}
+    monkeypatch.setattr(cleanup, "ms_times", lambda: [0, 0.5])
+    with pytest.raises(ValueError, match="ms_times"):
+        cleanup.time_names(pivot)
+
+
+def test_the_times_of_the_ms_table_have_no_default():
+    import pytest
+    with pytest.raises(ValueError, match="ms_times"):
+        cleanup.ms_times()

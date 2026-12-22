@@ -15,7 +15,8 @@ from kinopt.local.objfn import estimated_series, objective_wrapper
 from kinopt.local.utils.params import compute_metrics, extract_parameters
 from kinopt.local.exporter import sheetutils
 
-TIME = [f"x{i}" for i in range(1, 15)]
+TIMES = [0, 0.5, 0.75, 1, 2, 4, 8, 16, 30, 60, 120, 240, 480, 960]
+TIME = [f"{t:g}" for t in TIMES]
 
 SERIES_ROWS = [
     ("ZK", None), ("ZK", "S_1"), ("ZK", "T_2"),
@@ -150,7 +151,7 @@ def test_written_estimated_sheet_reproduces_with_own_beta(tmp_path, monkeypatch)
     result = SimpleNamespace(success=True, message="synthetic", nit=0, nfev=0, fun=0.0)
     sheetutils.output_results(m.P_initial, m.P_array, P_est, residuals, alpha_values, beta_values,
                               result, mse, rmse, mae, mape, r2,
-                              out_file=out_file)
+                              out_file=out_file, time_points=TIMES)
 
     sheets = pd.read_excel(out_file, sheet_name=None)
     alpha, beta = sheets["Alpha Values"], sheets["Beta Values"]
@@ -161,7 +162,7 @@ def test_written_estimated_sheet_reproduces_with_own_beta(tmp_path, monkeypatch)
         for a in alpha[(alpha.Gene == row.Gene) & (alpha.Psite == row.Psite)].itertuples():
             activity = sum(b.Beta * _series(full_df, a.Kinase, b.Psite) for b in beta[beta.Kinase == a.Kinase].itertuples())
             pred += a.Alpha * activity
-        np.testing.assert_allclose(np.asarray(row[2:], dtype=float), np.clip(pred, 0.0, None), rtol=0, atol=1e-12,
+        np.testing.assert_allclose(np.asarray(row[2:2 + len(TIME)], dtype=float), np.clip(pred, 0.0, None), rtol=0, atol=1e-12,
                                    err_msg=f"Estimated {row.Gene} {row.Psite} not reproduced with own beta")
 
 

@@ -1,10 +1,9 @@
 """Construction of the local optimization problem.
 
-Builds the observed site matrix and the kinase series matrix from input1/input2, the index maps into the
+Builds the observed site matrix and the kinase series matrix from the prepared inputs, the index maps into the
 flat parameter vector (alpha values, then beta values), starting values and bounds, time weights, and the
-sum-to-one constraints. Also checks which input2 kinases have data in input1.
+sum-to-one constraints. Also checks which kinases have data in input1.
 """
-import csv
 from collections import defaultdict
 
 import numpy as np
@@ -14,7 +13,6 @@ from scipy.sparse import csr_matrix
 from typing import Tuple
 from numpy.typing import NDArray
 
-from kinopt.local.config import constants
 from kinopt.local.utils.timecols import time_columns
 
 from kinopt.local.config.logconf import LazyLogger
@@ -23,22 +21,22 @@ logger = LazyLogger()
 
 
 def _build_P_initial(full_df, interact_df):
-    """Collect the observed series and kinase list of each site listed in input2.
+    """Collect the observed series and kinase list of each fitted site.
 
     Sites keep the row order of ``interact_df``; this is the row order of all site arrays downstream.
 
     Args:
-        full_df (DataFrame): input1 data with columns ``GeneID``, ``Psite`` and ``x1`` ... ``x14``.
-        interact_df (DataFrame): input2 data with columns ``GeneID``, ``Psite`` and ``Kinase`` (a list
+        full_df (DataFrame): input1 data with columns ``GeneID``, ``Psite`` and the time columns.
+        interact_df (DataFrame): sites, with columns ``GeneID``, ``Psite`` and ``Kinase`` (a list
             of kinase names per row).
 
     Returns:
         tuple: ``(P_initial, P_array)``. ``P_initial`` maps ``(gene, psite)`` to
-        ``{'Kinases': list[str], 'TimeSeries': ndarray}``; ``P_array`` is the (n_sites, 14) array of
+        ``{'Kinases': list[str], 'TimeSeries': ndarray}``; ``P_array`` is the (n_sites, n_time) array of
         observed series.
 
     Raises:
-        ValueError: A site of input2 has no row in input1, or input2 lists a site more than once.
+        ValueError: A site has no row in input1, or is listed more than once.
     """
     time = time_columns(full_df.columns)
     P_initial = {}
@@ -49,9 +47,9 @@ def _build_P_initial(full_df, interact_df):
         # First input1 row with this (gene, psite)
         match = full_df[(full_df['GeneID'] == gene) & (full_df['Psite'] == psite)]
         if match.empty:
-            raise ValueError(f"input2 site ({gene}, {psite}) has no time series in input1")
+            raise ValueError(f"Site ({gene}, {psite}) has no time series in input1")
         if (gene, psite) in P_initial:
-            raise ValueError(f"input2 lists site ({gene}, {psite}) more than once")
+            raise ValueError(f"Site ({gene}, {psite}) is listed more than once")
         ts = match.iloc[0][time].values.astype(np.float64)
         P_list.append(ts)
         P_initial[(gene, psite)] = {'Kinases': kinases, 'TimeSeries': ts}
@@ -78,13 +76,13 @@ def _build_K_data(full_df, interact_df, estimate_missing):
     ``estimate_missing`` is true and is skipped otherwise.
 
     Args:
-        full_df (DataFrame): input1 data with columns ``GeneID``, ``Psite`` and ``x1`` ... ``x14``.
-        interact_df (DataFrame): input2 data with a ``Kinase`` column of kinase lists.
+        full_df (DataFrame): input1 data with columns ``GeneID``, ``Psite`` and the time columns.
+        interact_df (DataFrame): sites, with a ``Kinase`` column of kinase lists.
         estimate_missing (bool): Whether kinases missing from input1 are expected to be estimated.
 
     Returns:
         tuple: ``(K_index, K_array, beta_counts)``. ``K_index`` maps a kinase to its list of
-        ``(psite, series)`` rows in input1 order; ``K_array`` is the (n_kinase_rows, 14) array of these
+        ``(psite, series)`` rows in input1 order; ``K_array`` is the (n_kinase_rows, n_time) array of these
         rows, kinase by kinase; ``beta_counts`` maps each row index of ``K_array`` to 1.
 
     Raises:
@@ -350,75 +348,47 @@ def _build_constraints(opt_method, gene_kinase_counts, unique_kinases, total_alp
         return cons
 
 
-def load_geneid_to_psites(input1_path=None):
-    """Read the Psite values of each GeneID from input1.
+def load_geneid_to_psites(series):
+    """The Psite labels of each protein of the series table.
 
     Args:
-        input1_path (str | Path | None): Path to the input1 CSV (columns ``GeneID`` and ``Psite``); defaults to
-            ``INPUT1`` from config.toml.
+        series (DataFrame): Columns ``GeneID`` and ``Psite`` (NaN or empty for the protein row).
 
     Returns:
         defaultdict: Maps each GeneID to the set of its non-empty Psite values.
     """
-    input1_path = constants.INPUT1 if input1_path is None else input1_path
-    geneid_psite_map = defaultdict(set)
-    with open(input1_path, newline='') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            geneid = row['GeneID'].strip()
-            psite = row['Psite'].strip()
-            if geneid and psite:
-                geneid_psite_map[geneid].add(psite)
-    return geneid_psite_map
+    out = defaultdict(set)
+    for gene, psite in zip(series["GeneID"], series["Psite"]):
+        if isinstance(psite, str) and psite.strip():
+            out[gene].add(psite.strip())
+    return out
 
 
-def get_unique_kinases(input2_path=None):
-    """Read the set of kinase names from input2.
-
-    Args:
-        input2_path (str | Path | None): Path to the input2 CSV (defaults to ``INPUT2`` from config.toml). Its
-            ``Kinase`` column holds one name or a braced list such as ``{KIN1,KIN2}``.
-
-    Returns:
-        set: Unique kinase names.
-    """
-    input2_path = constants.INPUT2 if input2_path is None else input2_path
-    kinases = set()
-    with open(input2_path, newline='') as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            kinase_raw = row['Kinase'].strip()
-            if kinase_raw.startswith("{") and kinase_raw.endswith("}"):
-                kinase_raw = kinase_raw[1:-1]
-            # Split if it's a list like {KIN1,KIN2}
-            for k in kinase_raw.split(","):
-                k = k.strip()
-                if k:
-                    kinases.add(k)
-    return kinases
+def get_unique_kinases(interactions):
+    """The set of kinases in the interactions table (its ``Kinase`` column holds a list per site)."""
+    return {k for kinases in interactions["Kinase"] for k in kinases}
 
 
-def check_kinases(input1=None, input2=None):
-    """Log which input2 kinases have rows in input1, with their Psites, and the found/missing counts.
+def check_kinases(series, interactions):
+    """Log which kinases of the fitted sites have rows in input1, with their Psites, and the found/missing counts.
 
     Args:
-        input1 (str | Path | None): input1 CSV; defaults to ``INPUT1`` from config.toml.
-        input2 (str | Path | None): input2 CSV; defaults to ``INPUT2`` from config.toml.
+        series (DataFrame): The prepared input1 table.
+        interactions (DataFrame): The prepared sites and their kinase lists.
     """
-    geneid_to_psites = load_geneid_to_psites(input1)
-    kinases = get_unique_kinases(input2)
+    geneid_to_psites = load_geneid_to_psites(series)
+    present = set(series["GeneID"])
+    kinases = get_unique_kinases(interactions)
 
-    logger.info("--- Kinase Check in input1.csv ---")
+    logger.info("--- Kinase Check in input1 ---")
     for kinase in sorted(kinases):
-        if kinase in geneid_to_psites:
-            psites = sorted(geneid_to_psites[kinase])
-            logger.info(f"{kinase}: Found, Psites in input1 -> {psites}")
+        if kinase in present:
+            logger.info(f"{kinase}: Found, Psites in input1 -> {sorted(geneid_to_psites[kinase])}")
         else:
             logger.info(f"{kinase}: Missing")
 
     logger.info("--- Summary ---")
-    found = sum(1 for k in kinases if k in geneid_to_psites)
-    missing = len(kinases) - found
+    found = len(kinases & present)
     logger.info(f"Total unique kinases: {len(kinases)}")
     logger.info(f"Found: {found}")
-    logger.info(f"Missing: {missing}")
+    logger.info(f"Missing: {len(kinases) - found}")

@@ -14,7 +14,7 @@ Paths are relative to the folder of `config.toml` unless absolute.
 
 | Key | Default in `config.toml` | Description |
 |---|---|---|
-| `data_dir` | `data` | Folder with `input1` and `input2` |
+| `data_dir` | `data` | Folder with `input1`, `ids` and `network` |
 | `results_dir` | `results_test` | Output folder of a run (workbook, plots, report, multistart files) |
 | `logs_dir` | `results_test/logs` | Log files of tools that run outside a fit. Since 0.11.0 a run logs to `<results_dir>/logs`, so the log belongs to the run and goes into its bundle |
 | `ode_data_dir` | `data` | Target of the optional workbook copy (`--copy_to_ode_data_dir`) |
@@ -27,13 +27,18 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 
 | Key | Default | Description |
 |---|---|---|
-| `input1` | `input1.csv` | Time series: `GeneID`, `Psite` (empty for the protein row), `x1` … `x14` |
-| `input2` | `input2.csv` | Interactions: `GeneID`, `Psite`, `Kinase` (`{KIN1,KIN2}`) |
+| `input1` | `input1.csv` | Time series: the key column of `ids` and one column per time, named by the time ([Inputs](inputs.md)) |
+| `ids` | `ids.csv` | Canonical ids of input1's rows, from `ptmweave map --key` |
+| `network` | `network` | ptmweave network folder (`ptmweave-network/1`) |
+| `time_unit` | required | Unit of input1's time headers: `min`, `h` or `s` |
+| `value_type` | required | What input1's values are: `linear_fc`, `log2_fc`, `intensity` or `log2_intensity` |
+| `baseline` | — | Intensities only: the reference time in `time_unit`, or `"first"` |
+| `alpha_prior`, `alpha_prior_strength` | — | Opt-in [prior on α](inputs.md#optional-prior-on-alpha); set both or neither |
 | `out_file` | `kinopt_results.xlsx` | Results workbook name |
-| `time_points` | required (shipped: 14 points, 0–960) | Time of input1's columns `x1` … `x14` in minutes (plots, reports, analysis tables, run bundle). There is no default in the code: a configuration without `time_points` stops with an error |
+| `time_points` | — | Optional check: the times (minutes) input1 must have. The times come from input1's headers; there is no default grid |
 | `lower_bound`, `upper_bound` | -4.0, 4.0 | Bounds of β (α is always between 0 and 1) |
 | `loss_type` | `weighted` | `base`, `weighted`, `softl1`, `cauchy` or `arctan` (see [Metrics](metrics.md)) |
-| `estimate_missing_kinases` | `true` | Keep interactions whose kinase is missing from input1; with `false` they are dropped. A kinase without any input1 series stops the run with an error |
+| `estimate_missing_kinases` | `true` | `true`: a kinase without any input1 series stops the run with an error. `false`: every site with such a kinase is dropped (its α could not sum over its kinases) and listed |
 | `scaling_method` | `none` | `none`, `min_max`, `log`, `temporal`, `segmented`, `slope` or `cumulative` |
 | `split_point` | 9 | Split for `temporal` scaling |
 | `segment_points` | `[0, 3, 6, 9, 14]` | Segments for `segmented` scaling |

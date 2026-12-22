@@ -56,8 +56,12 @@ pixi install
 pixi run kinopt-local          # PYTHONPATH=. python -m kinopt.local
 ```
 
-Put `input1.csv` (time series: `GeneID`, `Psite`, `x1` … `x14`) and `input2.csv` (sites and their kinases:
-`GeneID`, `Psite`, `Kinase`) in `data/`, or set `[paths]` in `config.toml`. Results go to `paths.results_dir`: the
+A run reads three inputs from `data/` (or the folder set in `[paths]` of `config.toml`): `input1.csv` (time series, one
+column per time, named by the time), `ids.csv` (canonical ids of its rows, from `ptmweave map --key`) and `network/` (a
+[ptmweave](https://github.com/bibymaths/ptmweave) network, whose `enzyme->site` edges are fitted). Declare `time_unit` and
+`value_type` in `config.toml`; nothing about the data is assumed. The
+[Inputs page](https://bibymaths.github.io/KinOpt/Documentation/inputs.html) has the formats and how to convert files of
+KinOpt 0.11. Results go to `paths.results_dir`: the
 workbook `kinopt_results.xlsx` (α, β, summary, observed, estimated and residual series), the multistart
 records, per-protein plots and `report.html`. Use a new results folder for each run.
 

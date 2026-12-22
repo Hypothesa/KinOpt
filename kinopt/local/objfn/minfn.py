@@ -39,6 +39,23 @@ def apply_prediction_transform(pred, transform=DEFAULT_PREDICTION_TRANSFORM):
     raise ValueError(f"Unknown prediction_transform {transform!r}; choose from {', '.join(PREDICTION_TRANSFORMS)}")
 
 
+def alpha_prior_penalty(params, mean, strength, n_sites):
+    """Penalty of the optional prior on alpha: ``strength / n_sites * sum (alpha - mean)**2``.
+
+    Args:
+        params (array): Flat parameter vector, alpha values first.
+        mean (ndarray): Prior mean per alpha value; NaN entries have no prior.
+        strength (float): Weight of the penalty.
+        n_sites (int): Number of fitted sites.
+
+    Returns:
+        jax.Array: The penalty.
+    """
+    idx = np.flatnonzero(np.isfinite(mean))  # host indices: the selection is fixed at trace time
+    diff = jnp.asarray(params, dtype=jnp.float64)[idx] - jnp.asarray(np.asarray(mean)[idx], dtype=jnp.float64)
+    return float(strength) * jnp.sum(diff * diff) / int(n_sites)
+
+
 def _as_int_array(x):
     """Return metadata/index arrays as host NumPy integers for Python indexing."""
     return np.asarray(x, dtype=np.int64)
@@ -252,7 +269,8 @@ def _estimated_series(params, t_max, n, gene_alpha_starts, gene_kinase_counts, g
 
 def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kinase_counts,
                        gene_kinase_idx, total_alpha, kinase_beta_starts, kinase_beta_counts,
-                       K_data, K_indices, K_indptr, time_weights, loss_type, prediction_transform=DEFAULT_PREDICTION_TRANSFORM):
+                       K_data, K_indices, K_indptr, time_weights, loss_type, prediction_transform=DEFAULT_PREDICTION_TRANSFORM,
+                       alpha_prior=None, alpha_prior_strength=0.0):
     """Evaluate the objective for a named loss type.
 
     Maps ``loss_type`` to the loss flag of ``_objective`` and uses the number of sites as divisor.
@@ -274,13 +292,19 @@ def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kina
         loss_type (str): One of ``"base"``, ``"weighted"``, ``"softl1"``, ``"cauchy"``, ``"arctan"``; any other
             value uses ``"base"``.
         prediction_transform (str): Transform of the prediction, one of ``PREDICTION_TRANSFORMS``.
+        alpha_prior (ndarray | None): Prior mean per alpha value (NaN: no prior). None (default): no prior, the
+            objective is the loss alone.
+        alpha_prior_strength (float): Weight of the prior's penalty (see ``alpha_prior_penalty``).
 
     Returns:
-        jax.Array: Scalar JAX array with the loss value.
+        jax.Array: Scalar JAX array with the loss value (plus the penalty, with a prior).
     """
     mapping = {"base": 0, "weighted": 1, "softl1": 2, "cauchy": 3, "arctan": 4}
     flag = mapping.get(loss_type, 0)
-    return _objective(params, P_init_dense, t_max, P_init_dense.shape[0],
+    loss = _objective(params, P_init_dense, t_max, P_init_dense.shape[0],
                       gene_alpha_starts, gene_kinase_counts, gene_kinase_idx,
                       total_alpha, kinase_beta_starts, kinase_beta_counts,
                       K_data, K_indices, K_indptr, time_weights, flag, prediction_transform)
+    if alpha_prior is None:
+        return loss
+    return loss + alpha_prior_penalty(params, alpha_prior, alpha_prior_strength, P_init_dense.shape[0])

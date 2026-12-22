@@ -5,15 +5,12 @@ results_dir = "results"
 
 [kinopt]
 input1   = "input1.csv"
-input2   = "input2.csv"
+network  = "network"
+ids      = "ids.csv"
 out_file = "kinopt_results.xlsx"
-# Time of input1's columns x1 ... x14 in minutes (KinOpt has no default time grid)
-time_points = [
-  0.0, 0.5, 0.75, 1.0,
-  2.0, 4.0, 8.0, 16.0,
-  30.0, 60.0, 120.0,
-  240.0, 480.0, 960.0
-]
+# input1's columns are named by their time; the unit and the kind of values are declared
+time_unit  = "min"
+value_type = "linear_fc"
 n_starts = 4
 jitter_scale = 0.10
 start_seed = 20260115

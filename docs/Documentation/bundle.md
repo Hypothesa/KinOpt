@@ -1,4 +1,4 @@
-# Run bundle (schema 1.0)
+# Run bundle (schema 1.1)
 
 Every KinOpt run writes a **run bundle**: one self-contained folder or zip with the results, the inputs, the
 resolved configuration and the provenance of the run. It is the single input of kinopt-vis and follows the bundle
@@ -6,20 +6,22 @@ conventions of phoskintime-vis. This page is the reference for developers of rea
 
 - Written by every run: `kinopt run`, `kinopt-local`, `kinopt.api.run` and the GUI write
   `<results>/<results folder name>.kinopt.zip` (`RunConfig(bundle=False)` or `kinopt run --no-bundle` skip it).
-- From any results folder of KinOpt 0.11 or later: `kinopt bundle <results_dir> [--out DIR] [--zip]`
+- From any results folder of this KinOpt version (folders of 0.11.0: use 0.11.0, which writes schema 1.0): `kinopt bundle <results_dir> [--out DIR] [--zip]`
   (library: `kinopt.bundle.make_bundle`). The results folder is not changed.
 - Checked with `kinopt bundle --check <bundle folder or zip>` (library: `kinopt.bundle.check_bundle`): the manifest
   against the schema, every file's sha256 and size, unlisted or missing files, the core tables, and every table's
   columns, dtypes and nullability against `tables.json`. Plain Python, no extra dependency.
 - The contract is published in the repository as
-  [`contracts/kinopt/1.0/manifest.schema.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.0/manifest.schema.json)
+  [`contracts/kinopt/1.1/manifest.schema.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.1/manifest.schema.json)
   (JSON Schema 2020-12) and
-  [`contracts/kinopt/1.0/tables.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.0/tables.json),
-  in the same format as phoskintime-vis's contracts.
+  [`contracts/kinopt/1.1/tables.json`](https://github.com/bibymaths/KinOpt/blob/main/contracts/kinopt/1.1/tables.json),
+  in the same format as phoskintime-vis's contracts. Schema 1.0 stays published and is still checked.
 
 !!! warning "Inputs travel with the bundle"
-    Inputs up to 50 MB are copied into `provenance/inputs/`; larger ones are recorded by sha256 only
-    (`kinopt bundle --max-input-mb`). Do not share a bundle made from data that must stay private.
+    Inputs up to 50 MB are copied into `provenance/`; larger ones are recorded by sha256 only
+    (`kinopt bundle --max-input-mb`). Do not share a bundle made from data that must stay private. If the network's
+    licences do not allow redistribution (or are unknown), its nodes and edges are not copied, but `edge_weights` and the
+    workbook still list the fitted edges: do not share such a bundle either (`licences.no_redistribution`).
 
 ## Layout
 
@@ -31,7 +33,10 @@ conventions of phoskintime-vis. This page is the reference for developers of rea
 │   ├── run_config.json           resolved config, seeds, versions, git commit, input sha256, KKT verdicts
 │   ├── config_resolved.json      the resolved configuration alone
 │   ├── logs/*.log                the run's log
-│   └── inputs/input1.csv, input2.csv   (copied up to the size limit)
+│   ├── General/multistart_params.npz, multistart_summary.csv   every start, as in the results folder
+│   ├── inputs/input1.csv, ids.csv      (copied up to the size limit)
+│   ├── network/manifest.json, nodes.*, edges.*   the ptmweave network (only the manifest if it may not be shared)
+│   └── alpha_prior/manifest.json       ptmlink's manifest, if a prior was used
 ├── tables/<table>.parquet        the tables below
 ├── arrays/multistart_params.npy  parameter vectors of all starts
 └── resim/                        what a viewer needs to recompute predictions (what-if)
@@ -46,7 +51,7 @@ zip).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `bundle_schema` | string | `"1.0"`: the version of this contract (a string, never a number) |
+| `bundle_schema` | string | `"1.1"`: the version of this contract (a string, never a number) |
 | `bundle_id` | string | `kopt-` and 16 hex digits, from the configuration and the run's time |
 | `created_utc` | string | when the bundle was written (`YYYY-MM-DDTHH:MM:SSZ`); `run_created_utc`: when the run finished |
 | `producer` | object | `kinopt_version`, `git_commit`, `git_branch`, `git_dirty` (null outside a git clone), `repository`, `doi` (the concept DOI), `bundle_writer_version` |
@@ -58,8 +63,24 @@ zip).
 | `selected_start` | integer | the start written to the workbook |
 | `inputs` | array | per input: `name`, `sha256`, `bytes`, `copied`, `path` (if copied), `description` |
 | `files` | array | every file except the manifest: `path`, `sha256`, `bytes`, `kind` (`provenance`, `table`, `array`, `resim`); tables also `table`, `rows`, `columns` (`name`, `dtype`, `nullable`); arrays `array` (`dtype`, `shape`, `axes`) |
-| `missing`, `skipped` | array | `{item, reason}`: what is absent and why (e.g. the analysis tables when input1 is no longer available) |
+| `identifiers` | object | `scheme` (`ptmweave`), `key` (input1's key column), `resolved`, `unresolved` (`table`, `input`, `status`, `reason`: listed, not fitted) |
+| `time` | object | `input_layout` (`named_times/1`), `time_unit`, `times` (as in input1), `times_min` |
+| `values` | object | `value_type`, `baseline`, `fitted_scale` (`linear_fc`), `series_without_baseline` |
+| `network_provenance` | object | `format`, `input_sha256` and `edges_sha256` (to compare with a study's network), `licences`, `sources` (per source: `score_kind`, version, licence, edges used and left out), `unmapped`, `edges_left_out` (count per reason), `score_used_as_weight` (`false`), `storage` (`copy` or `reference`), `manifest` |
+| `weight_signs` | object | what the sign of α and β means; negative β are kept |
+| `starts` | object | where every start is: `table`, `params`, `summary`, and the parameter `order` |
+| `alpha_prior` | object or null | the opt-in prior: `source`, `score_kind`, `strength`, hashes, `licences` |
+| `licences` | object | licences the result carries (network and prior): `licences`, `non_commercial`, `no_redistribution`, `notes` |
+| `missing`, `skipped` | array | `{item, reason}`: what is absent and why (e.g. `excluded_edges` when the network may not be redistributed) |
 | `warnings` | array | `{code, message}`, e.g. `input_not_copied` |
+
+## Schema 1.1
+
+1.1 adds to 1.0: canonical ids (`site_id`, `kinase_id`, `node_id`) and gene symbols (`gene`, `kinase_gene`, display only)
+in the tables, the table `excluded_edges`, `provenance/General/` and `provenance/network/`, and the manifest fields
+`identifiers`, `time`, `values`, `network_provenance`, `weight_signs`, `starts`, `alpha_prior` and `licences`. With the opt-in
+prior, `edge_weights` also has the nullable column `alpha_prior` (the prior mean). No table or column of 1.0 was removed. **The values of the key columns changed**: `protein` and `kinase` hold UniProt accessions
+(they held whatever input1 named, usually gene symbols), so show `gene` and `kinase_gene` to people.
 
 ## Rules and versioning
 
@@ -117,10 +138,14 @@ Fitted kinase weights α: one row per (site, kinase) edge. α ∈ \[0, 1] and Σ
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `kinase` | string | no |  |  |
 | `alpha` | float64 | no |  | α of the edge |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/regulator_weights.parquet` (core)
 
@@ -133,10 +158,13 @@ Fitted kinase-component weights β: one row per input1 row of each kinase (compo
 | `beta` | float64 | no |  |  |
 | `lower` | float64 | no |  | lower bound of β |
 | `upper` | float64 | no |  | upper bound of β |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
+| `site_id` | string | yes |  | canonical id of the kinase's own site; null for its protein row |
 
 ### `tables/observed.parquet` (core)
 
-Observed site series (the input1 rows of the input2 sites, as fitted), tidy.
+Observed site series (the fitted sites' series as linear fold changes, as fitted), tidy.
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
@@ -144,6 +172,8 @@ Observed site series (the input1 rows of the input2 sites, as fitted), tidy.
 | `site` | string | yes |  | phosphosite |
 | `time` | float64 | no | min |  |
 | `value` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/estimated.parquet` (core)
 
@@ -155,6 +185,8 @@ Estimated site series of the selected start (prediction with the run's predictio
 | `site` | string | yes |  | phosphosite |
 | `time` | float64 | no | min |  |
 | `value` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/multistart.parquet` (core)
 
@@ -195,6 +227,10 @@ Every start's α and β (long format).
 | `kinase` | string | no |  |  |
 | `component` | string | yes |  | β component; null for α and for a kinase's protein row |
 | `value` | float64 | no |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/convergence.parquet`
 
@@ -252,11 +288,13 @@ Per site: the smallest summed prediction (before the prediction transform; the f
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `min_prediction` | float64 | yes |  |  |
 | `negative_points` | int64 | no |  |  |
 | `negative` | bool | no |  | negative at any time point |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/reconstruction.parquet`
 
@@ -264,11 +302,13 @@ Check that Estimated is reproduced from input1, α, β and the prediction transf
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `max_abs_error` | float64 | yes |  |  |
 | `tolerance` | float64 | no |  |  |
 | `reproduced` | bool | no |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/kinase_activity.parquet`
 
@@ -279,6 +319,8 @@ Kinase activity a_k(t) = Σ_j β_kj X_kj(t).
 | `kinase` | string | no |  |  |
 | `time` | float64 | no | min |  |
 | `activity` | float64 | yes |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/kinase_activity_summary.parquet`
 
@@ -295,6 +337,8 @@ Per kinase: β sites, β at bounds, top component, \|AUC\| and peak of the activ
 | `top_kinase_site_share` | float64 | yes |  |  |
 | `latent_auc_abs` | float64 | yes |  |  |
 | `latent_peak_abs` | float64 | yes |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/kinase_site_detail.parquet`
 
@@ -310,6 +354,9 @@ Per kinase component: β, at bound, importance (share of the activity's \|AUC\|)
 | `site_auc_abs` | float64 | yes |  |  |
 | `importance` | float64 | yes |  |  |
 | `importance_share` | float64 | yes |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
+| `site_id` | string | yes |  | canonical id of the kinase's own site; null for its protein row |
 
 ### `tables/contributions.parquet`
 
@@ -317,11 +364,15 @@ Contribution α_ik a_k(t) of each kinase to each site.
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `kinase` | string | no |  |  |
 | `time` | float64 | no | min |  |
 | `contribution` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/knockouts.parquet`
 
@@ -329,8 +380,8 @@ In-silico knockouts: one kinase removed from one site (α renormalised over the 
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `kinase` | string | no |  |  |
 | `renormalize_alpha` | bool | no |  |  |
 | `baseline_auc_abs` | float64 | yes |  |  |
@@ -342,6 +393,10 @@ In-silico knockouts: one kinase removed from one site (α renormalised over the 
 | `delta_auc_abs` | float64 | yes |  |  |
 | `delta_peak_abs` | float64 | yes |  |  |
 | `ko_rank_site` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/knockout_matrix.parquet`
 
@@ -357,6 +412,10 @@ Kinase × site knockout effect grid (the former heatmap), with display order and
 | `metric` | string | no |  |  |
 | `effect` | float64 | yes |  |  |
 | `selected` | bool | no |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/target_dominance.parquet`
 
@@ -364,13 +423,15 @@ Dominant kinase per site and time window (overall, early, mid, late) and its sha
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `window` | string | no |  |  |
 | `dominant_kinase` | string | yes |  |  |
 | `share` | float64 | yes |  |  |
 | `n_kinases` | int64 | no |  |  |
 | `n_missing_kinases` | int64 | no |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/target_fragility.parquet`
 
@@ -378,8 +439,8 @@ Per site: dominant kinase, fragility (dominant share), predicted and observed \|
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `n_kinases` | int64 | no |  |  |
 | `n_missing_kinases` | int64 | no |  |  |
 | `dominant_kinase` | string | yes |  |  |
@@ -388,6 +449,8 @@ Per site: dominant kinase, fragility (dominant share), predicted and observed \|
 | `pred_peak_abs` | float64 | yes |  |  |
 | `obs_auc_abs` | float64 | yes |  |  |
 | `obs_peak_abs` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/observed_vs_reconstructed.parquet`
 
@@ -395,8 +458,8 @@ Observed vs reconstructed \|AUC\| per site, with the band and the labelled point
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `obs_auc_abs` | float64 | yes |  |  |
 | `pred_auc_abs` | float64 | yes |  |  |
 | `perp_dist` | float64 | yes |  |  |
@@ -404,6 +467,8 @@ Observed vs reconstructed \|AUC\| per site, with the band and the labelled point
 | `labelled` | bool | no |  |  |
 | `band_threshold` | float64 | yes |  |  |
 | `band_offset` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
 
 ### `tables/edge_load.parquet`
 
@@ -412,11 +477,15 @@ Per edge: α and the \|AUC\| of its contribution, and its rank within the site.
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
 | `kinase` | string | no |  |  |
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `alpha` | float64 | yes |  |  |
 | `edge_load_auc_abs` | float64 | yes |  |  |
 | `rank_in_target` | float64 | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/kinase_load.parquet`
 
@@ -431,6 +500,8 @@ Per kinase: number of targets, total load, β at bounds, activity \|AUC\| and pe
 | `n_beta_at_bound` | int64 | no |  |  |
 | `latent_auc_abs` | float64 | yes |  |  |
 | `latent_peak_abs` | float64 | yes |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/bound_pressure.parquet`
 
@@ -444,6 +515,8 @@ Per kinase: β components at the lower or upper bound.
 | `frac_beta_at_bound` | float64 | yes |  |  |
 | `n_beta_at_lower` | int64 | no |  |  |
 | `n_beta_at_upper` | int64 | no |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/network_edges.parquet`
 
@@ -453,13 +526,17 @@ Kinase → site network edges with α, knockout effect, sign and drawing weight 
 |---|---|---|---|---|
 | `kinase` | string | no |  |  |
 | `target` | string | no |  |  |
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `alpha` | float64 | yes |  |  |
 | `delta_auc_abs` | float64 | yes |  |  |
 | `sign` | float64 | yes |  |  |
 | `weight` | float64 | yes |  |  |
 | `kinase_is_dominant` | bool | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/network_nodes.parquet`
 
@@ -473,6 +550,7 @@ Network nodes (kinases and sites) with degree.
 | `psite` | string | yes |  |  |
 | `is_dominant` | bool | yes |  |  |
 | `degree` | int64 | no |  |  |
+| `node_id` | string | no |  | canonical id of the node |
 
 ### `tables/control_dag.parquet`
 
@@ -489,6 +567,8 @@ Protein → site → kinase control graph from the knockouts (the former EGFR DA
 | `weight` | float64 | yes |  |  |
 | `sign` | float64 | yes |  |  |
 | `delta_auc_abs` | float64 | yes |  |  |
+| `kinase_id` | string | yes |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
 
 ### `tables/curve_similarity.parquet`
 
@@ -496,13 +576,27 @@ Discrete Fréchet distance between observed and estimated series per site.
 
 | Column | dtype | Nullable | Unit | Description |
 |---|---|---|---|---|
-| `protein` | string | no |  | protein of the phosphosite (input2 GeneID) |
-| `psite` | string | yes |  | phosphosite (input2 Psite) |
+| `protein` | string | no |  | protein of the phosphosite (UniProt accession) |
+| `psite` | string | yes |  | phosphosite (S_15; null for a protein) |
 | `row_index` | int64 | no |  |  |
 | `frechet` | float64 | yes |  |  |
 | `has_nan` | bool | no |  |  |
 | `frechet_rank` | int64 | yes |  |  |
 | `frechet_bucket` | string | yes |  |  |
+| `site_id` | string | yes |  | canonical site id (P04637-S-15-phospho); null for a protein |
+| `gene` | string | yes |  | gene symbol of the protein, for display only |
+
+### `tables/excluded_edges.parquet`
+
+The network's enzyme->site edges that were not fitted, with the reason: phosphatase (sign -1), sign_unknown, not_phospho, site_not_measured or site_with_unmeasured_kinase. Absent when the network may not be redistributed.
+
+| Column | dtype | Nullable | Unit | Description |
+|---|---|---|---|---|
+| `source_id` | string | no |  |  |
+| `target_id` | string | no |  |  |
+| `sign` | int64 | no |  |  |
+| `source_db` | string | no |  |  |
+| `reason` | string | no |  |  |
 
 ### `resim/kinase_series.parquet`
 
@@ -514,6 +608,9 @@ The input1 series of every kinase (scaled as in the run): X_kj(t).
 | `component` | string | yes |  | null = protein row |
 | `time` | float64 | no | min |  |
 | `value` | float64 | yes |  |  |
+| `kinase_id` | string | no |  | canonical id of the kinase (its accession) |
+| `kinase_gene` | string | yes |  | gene symbol of the kinase, for display only |
+| `site_id` | string | yes |  | canonical id of the kinase's own site; null for its protein row |
 
 ### `arrays/multistart_params.npy`
 

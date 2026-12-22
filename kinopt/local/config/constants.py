@@ -1,6 +1,6 @@
 """Paths, defaults and command-line arguments for kinopt.local.
 
-The module constants (``OUT_DIR``, ``OUT_FILE``, ``INPUT1``, ``INPUT2``, ``LOG_DIR``, ``START_SEED``, ``N_STARTS``,
+The module constants (``OUT_DIR``, ``OUT_FILE``, ``INPUT1``, ``NETWORK``, ``IDS``, ``LOG_DIR``, ``START_SEED``, ``N_STARTS``,
 ``JITTER_SCALE``, ``TIME_POINTS``, ...) are read from the ``[kinopt]`` table of config.toml merged with
 ``[kinopt.modes.local]`` (via ``config_loader.load``) on first use, not on import, so KinOpt can be imported and
 used as a library without a config.toml. `ensure_output_dirs()` creates the results and log folders when a run
@@ -32,18 +32,19 @@ def _values() -> dict:
         "LOG_DIR": root / paths.get("logs_dir", "results/logs"),
         "ODE_DATA_DIR": root / paths.get("ode_data_dir", "data/ode"),
         "INPUT1": data_dir / cfg.get("input1", "input1.csv"),
-        "INPUT2": data_dir / cfg.get("input2", "input2.csv"),
+        "NETWORK": data_dir / cfg.get("network", "network"),
+        "IDS": data_dir / cfg.get("ids", "ids.csv"),
         "OUT_FILE": out_dir / cfg.get("out_file", "kinopt_results.xlsx"),
         "START_SEED": int(cfg.get("start_seed", 20260115)),
         # Multistart settings; optional config keys, defaults are the values used before they existed.
         "N_STARTS": int(cfg.get("n_starts", 10)),
         "JITTER_SCALE": float(cfg.get("jitter_scale", 0.20)),
-        # The time grid comes only from config.toml ([kinopt] time_points); None if missing (an error on use).
+        # Optional: a run takes its times from input1's headers. None if missing (an error on use).
         "TIME_POINTS": None if cfg.get("time_points") is None else np.asarray(cfg["time_points"], dtype=float),
     }
 
 
-_LAZY_NAMES = {"_CFG", "PROJECT_ROOT", "DATA_DIR", "OUT_DIR", "LOG_DIR", "ODE_DATA_DIR", "INPUT1", "INPUT2",
+_LAZY_NAMES = {"_CFG", "PROJECT_ROOT", "DATA_DIR", "OUT_DIR", "LOG_DIR", "ODE_DATA_DIR", "INPUT1", "NETWORK", "IDS",
                "OUT_FILE", "START_SEED", "N_STARTS", "JITTER_SCALE", "TIME_POINTS"}
 
 
@@ -56,8 +57,7 @@ def __getattr__(name):
     if name in _LAZY_NAMES:
         value = _values()[name]
         if name == "TIME_POINTS" and value is None:
-            raise ValueError("config.toml has no [kinopt] time_points: list the time points of input1's columns "
-                             "x1, x2, ... (in minutes)")
+            raise ValueError("config.toml has no [kinopt] time_points: pass time_points (minutes)")
         return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

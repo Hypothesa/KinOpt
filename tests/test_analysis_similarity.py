@@ -32,10 +32,10 @@ def test_frechet_known_values_and_errors():
 
 def _sheets():
     obs = pd.DataFrame({"GeneID": ["G1", "G1", "G2"], "Psite": ["S1", "Y5", "T3"],
-                        "x1": [0.0, 1.0, 0.0], "x2": [0.5, 2.0, np.nan], "x3": [1.0, 1.0, 0.0], "x4": [0.2, 0.0, 0.0]})
+                        "0": [0.0, 1.0, 0.0], "1": [0.5, 2.0, np.nan], "2": [1.0, 1.0, 0.0], "4": [0.2, 0.0, 0.0]})
     est = obs.rename(columns={"GeneID": "Gene"}).copy()
-    est.loc[0, ["x1", "x2", "x3", "x4"]] += 0.3
-    est.loc[1, ["x1", "x2", "x3", "x4"]] += 0.1
+    est.loc[0, ["0", "1", "2", "4"]] += 0.3
+    est.loc[1, ["0", "1", "2", "4"]] += 0.1
     return obs, est
 
 

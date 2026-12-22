@@ -4,6 +4,7 @@
 const TOKEN = new URLSearchParams(location.search).get('token') || '';
 const STEPS = ['inputs', 'validation', 'configuration', 'run', 'results'];
 const LABELS = {
+  time_unit: 'Unit of the time headers', value_type: 'Value type', baseline: 'Baseline (intensities)',
   method: 'Solver', n_starts: 'Starts', prediction_transform: 'Prediction transform', loss_type: 'Loss',
   lower_bound: 'β lower bound', upper_bound: 'β upper bound', jitter_scale: 'Jitter of the starts',
   start_seed: 'Seed of the starting values', base_seed: 'First multistart seed',
@@ -14,6 +15,8 @@ const LABELS = {
   report: 'HTML report and folders',
 };
 const HELP = {
+  value_type: 'KinOpt fits linear fold changes; log2 values are converted, intensities divided by their baseline',
+  estimate_missing_kinases: 'yes: a kinase without any series stops the run; no: its sites are dropped',
   prediction_transform: 'none = x (default; negative predictions are flagged); clip = max(0, x) (default up to 0.10.0); softplus = log(1 + exp(x))',
   n_starts: 'starts of the multistart; the best feasible one is kept',
   loss_type: 'weighted is the default objective',
@@ -25,7 +28,7 @@ const TABLES = [
   ['prediction_check', 'Negative predictions'],
 ];
 
-const state = { step: 'inputs', uploaded: {}, validated: false, defaults: null, settings: {}, run: null,
+const state = { step: 'inputs', uploaded: {}, network: new Set(), validated: false, defaults: null, settings: {}, run: null,
   runState: null, results: null, table: 'metrics', timer: null };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -78,10 +81,35 @@ function table(columns, rows) {
 
 // ------------------------------------------------------------------------------------------------ steps
 
+const DECLARED = ['time_unit', 'value_type', 'baseline', 'estimate_missing_kinases'];
+
+function networkReady() {
+  const n = state.network;
+  return n.has('manifest.json') && ['nodes', 'edges'].every((t) => n.has(`${t}.parquet`) || n.has(`${t}.csv`));
+}
+
+function inputsReady() {
+  return Boolean(state.uploaded.input1 && state.uploaded.ids && networkReady()
+    && state.settings.time_unit && state.settings.value_type);
+}
+
+function refreshInputs() {
+  $('#to-validation').disabled = !inputsReady();
+  renderSteps();
+}
+
+function noteNetwork(name) {
+  state.network.add(name);
+  const other = name.endsWith('.parquet') ? name.replace('.parquet', '.csv') : name.replace('.csv', '.parquet');
+  if (other !== name) state.network.delete(other);
+  $('[data-status="network"]').textContent = [...state.network].sort().join(', ');
+  $('#drop-network').classList.toggle('has', networkReady());
+}
+
 function reachable(step) {
   switch (step) {
     case 'inputs': return true;
-    case 'validation': return Boolean(state.uploaded.input1 && state.uploaded.input2);
+    case 'validation': return inputsReady();
     case 'configuration': return state.validated;
     case 'run': return state.run !== null;
     case 'results': return state.runState === 'done';
@@ -112,26 +140,33 @@ function renderSteps() {
 
 async function upload(input) {
   const role = input.dataset.role;
-  const file = input.files[0];
   const status = $(`[data-status="${role}"]`);
-  if (!file) return;
+  if (!input.files.length) return;
   state.validated = false;
-  status.textContent = `uploading ${file.name} …`;
-  try {
-    const r = await api(`/api/upload?role=${role}&filename=${encodeURIComponent(file.name)}`,
-      { method: 'POST', raw: file });
-    state.uploaded[role] = r.path;
-    status.textContent = `${file.name} → ${r.path} (${r.bytes.toLocaleString()} bytes)`;
-    $(`#drop-${role}`).classList.add('has');
-    msg('#inputs-msg', '', '');
-  } catch (e) {
-    delete state.uploaded[role];
-    status.textContent = '';
-    $(`#drop-${role}`).classList.remove('has');
-    msg('#inputs-msg', 'error', `${role}: ${e.message}`);
+  msg('#inputs-msg', '', '');
+  for (const file of input.files) {
+    status.textContent = `uploading ${file.name} …`;
+    try {
+      const r = await api(`/api/upload?role=${role}&filename=${encodeURIComponent(file.name)}`,
+        { method: 'POST', raw: file });
+      if (role === 'network') noteNetwork(file.name);
+      else {
+        state.uploaded[role] = r.path;
+        status.textContent = `${file.name} → ${r.path} (${r.bytes.toLocaleString()} bytes)`;
+        $(`#drop-${role}`).classList.add('has');
+      }
+    } catch (e) {
+      if (role === 'network') status.textContent = [...state.network].sort().join(', ');
+      else {
+        delete state.uploaded[role];
+        status.textContent = '';
+        $(`#drop-${role}`).classList.remove('has');
+      }
+      msg('#inputs-msg', 'error', `${role}: ${e.message}`);
+      break;
+    }
   }
-  $('#to-validation').disabled = !(state.uploaded.input1 && state.uploaded.input2);
-  renderSteps();
+  refreshInputs();
 }
 
 // ------------------------------------------------------------------------------------------- validation
@@ -141,12 +176,11 @@ async function validate() {
   state.validated = false;
   try {
     const r = await api('/api/validate', { method: 'POST', body: {
-      input1: state.uploaded.input1, input2: state.uploaded.input2,
-      estimate_missing_kinases: state.settings.estimate_missing_kinases ?? true } });
+      settings: changedSettings() } });
     const cov = r.coverage;
     $('#coverage').replaceChildren(...[
       ['Sites', cov.sites], ['Kinases', cov.kinases], ['Kinases with series', cov.kinases_with_series],
-      ['Kinase–site edges', cov.edges], ['input1 rows', cov.input1_rows], ['input2 rows', cov.input2_rows],
+      ['Kinase–site edges', cov.edges], ['input1 rows', cov.input1_rows], ['Unresolved rows', cov.unresolved],
     ].map(([k, v]) => el('div', { class: 'stat' }, el('div', { class: 'k' }, k), el('div', { class: 'v' }, fmt(v)))));
     $('#checks').replaceChildren(table(['Status', 'Check', 'Count', 'Detail'], r.checks.map((c) => [c[1], c[0], c[2], c[3]])));
     for (const td of $$('#checks tbody tr td:first-child')) {
@@ -154,7 +188,7 @@ async function validate() {
     }
     state.validated = r.ok;
     if (r.ok) msg('#validation-msg', 'ok', 'The inputs pass every check.');
-    else msg('#validation-msg', 'error', 'Fix the errors above in the CSV files and upload them again.');
+    else msg('#validation-msg', 'error', 'Fix the errors above and upload the files again.');
   } catch (e) {
     msg('#validation-msg', 'error', e.message);
   }
@@ -172,13 +206,15 @@ function field(name) {
   const choices = d.choices[name];
   let input;
   if (choices) {
-    input = el('select', { name }, choices.map((c) => el('option', { value: c, selected: c === value }, c)));
+    input = el('select', { name }, value ? '' : el('option', { value: '', selected: true }, 'choose …'), choices.map((c) => el('option', { value: c, selected: c === value }, c)));
   } else if (typeof value === 'boolean') {
     input = el('select', { name }, el('option', { value: 'true', selected: value }, 'yes'),
       el('option', { value: 'false', selected: !value }, 'no'));
   } else if (LISTS.has(name) || Array.isArray(value)) {
     input = el('input', { name, type: 'text', value: (value || []).join(', '),
-      placeholder: name === 'time_points' ? 'required: minutes of x1, x2, … (e.g. 0, 0.5, 1, …)' : '' });
+      placeholder: name === 'time_points' ? 'optional check, in minutes' : '' });
+  } else if (name === 'baseline') {
+    input = el('input', { name, type: 'text', value: value ?? '', placeholder: 'intensities only: a time, or first' });
   } else {
     input = el('input', { name, type: 'number', value, step: Number.isInteger(value) ? '1' : 'any' });
   }
@@ -198,12 +234,17 @@ function readField(name, input) {
   else if (typeof def === 'number') state.settings[name] = Number(raw);
   else state.settings[name] = raw;
   if (name === 'method') renderConfig();
+  if (DECLARED.includes(name)) { state.validated = false; renderDeclared(); renderConfig(); refreshInputs(); }
 }
 
 function renderConfig() {
   const d = state.defaults;
-  $('#basic').replaceChildren(...d.basic.map(field));
-  $('#advanced').replaceChildren(...d.advanced.map(field));
+  $('#basic').replaceChildren(...d.basic.filter((n) => !DECLARED.includes(n)).map(field));
+  $('#advanced').replaceChildren(...d.advanced.filter((n) => !DECLARED.includes(n)).map(field));
+}
+
+function renderDeclared() {
+  $('#declared').replaceChildren(...DECLARED.map(field));
 }
 
 function changedSettings() {
@@ -220,7 +261,7 @@ async function start() {
   msg('#config-msg', '', '');
   try {
     const r = await api('/api/run', { method: 'POST', body: {
-      settings: changedSettings(), input1: state.uploaded.input1, input2: state.uploaded.input2 } });
+      settings: changedSettings() } });
     state.run = r.run;
     state.runState = 'running';
     state.results = null;
@@ -319,7 +360,9 @@ async function init() {
   for (const i of $$('input[type=file]')) i.addEventListener('change', () => upload(i));
   $('#to-validation').addEventListener('click', () => { go('validation'); validate(); });
   $('#to-configuration').addEventListener('click', () => go('configuration'));
-  $('#reset').addEventListener('click', () => { state.settings = structuredClone(state.defaults.values); renderConfig(); });
+  $('#reset').addEventListener('click', () => { 
+    const declared = Object.fromEntries(DECLARED.map((k) => [k, state.settings[k]]));
+    state.settings = { ...structuredClone(state.defaults.values), ...declared }; renderConfig(); });
   $('#start').addEventListener('click', start);
   $('#cancel').addEventListener('click', cancel);
   $('#to-results').addEventListener('click', () => go('results'));
@@ -328,16 +371,18 @@ async function init() {
     $('#workdir').textContent = s.workdir;
     state.defaults = s.defaults;
     state.settings = structuredClone(s.defaults.values);
+    renderDeclared();
     renderConfig();
     for (const f of s.files) {
+      if (f.startsWith('inputs/network/')) { noteNetwork(f.replace('inputs/network/', '')); continue; }
       const role = f.replace(/^inputs\//, '').replace(/\.csv$/, '');
-      if (role === 'input1' || role === 'input2') {
+      if (role === 'input1' || role === 'ids') {
         state.uploaded[role] = f;
         $(`[data-status="${role}"]`).textContent = `${f} (already in the working folder)`;
         $(`#drop-${role}`).classList.add('has');
       }
     }
-    $('#to-validation').disabled = !(state.uploaded.input1 && state.uploaded.input2);
+    $('#to-validation').disabled = !inputsReady();
   } catch (e) {
     msg('#inputs-msg', 'error', e.message);
   }

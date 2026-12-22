@@ -7,7 +7,7 @@ import pytest
 
 from kinopt.optimality import checks
 
-TIME = [f"x{i}" for i in range(1, 15)]
+TIME = [str(i) for i in range(14)]
 
 
 def _workbook(path, alpha_shift=0.0, beta_shift=0.0, alpha_low=0.0):

@@ -11,7 +11,7 @@ from kinopt.analysis.network import apply_transform
 
 T = [0.0, 1.0, 2.0, 4.0]
 TN = np.array(T) / (4.0 + 1e-12)  # normalized time of the AUCs
-X = ["x1", "x2", "x3", "x4"]
+X = ["0", "1", "2", "4"]
 
 # a_KA = 1 * [1, 2, 3, 4] + 2 * [0, 1, 0, 1] = [1, 4, 3, 6];  a_KB = -0.5 * [2, 2, 2, 2] = [-1, -1, -1, -1]
 A_KA = np.array([1.0, 4.0, 3.0, 6.0])
@@ -22,13 +22,13 @@ A_KB = np.array([-1.0, -1.0, -1.0, -1.0])
 def data():
     input1 = pd.DataFrame({"GeneID": ["KA", "KA", "KB", "G1", "G1", "G2"],
                            "Psite": [np.nan, "S10", np.nan, "S1", "Y5", "T3"],
-                           "x1": [1, 0, 2, 0.1, 1, 0], "x2": [2, 1, 2, 0.2, 4, 0],
-                           "x3": [3, 0, 2, 0.1, 3, 0], "x4": [4, 1, 2, 0.5, 6, 0]})
+                           "0": [1, 0, 2, 0.1, 1, 0], "1": [2, 1, 2, 0.2, 4, 0],
+                           "2": [3, 0, 2, 0.1, 3, 0], "4": [4, 1, 2, 0.5, 6, 0]})
     beta = pd.DataFrame({"Kinase": ["KA", "KA", "KB"], "Psite": [np.nan, "S10", np.nan], "Beta": [1.0, 2.0, -0.5]})
     alpha = pd.DataFrame({"Gene": ["G1", "G1", "G1", "G2"], "Psite": ["S1", "S1", "Y5", "T3"],
                           "Kinase": ["KA", "KB", "KA", "KB"], "Alpha": [0.25, 0.75, 1.0, 1.0]})
     observed = pd.DataFrame({"GeneID": ["G1", "G1", "G2"], "Psite": ["S1", "Y5", "T3"],
-                             "x1": [0.1, 1, 0], "x2": [0.2, 4, 0], "x3": [0.1, 3, 0], "x4": [0.5, 6, 0]})
+                             "0": [0.1, 1, 0], "1": [0.2, 4, 0], "2": [0.1, 3, 0], "4": [0.5, 6, 0]})
     return alpha, beta, input1, observed
 
 

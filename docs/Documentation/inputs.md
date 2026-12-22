@@ -1,0 +1,119 @@
+# Inputs
+
+A run reads three inputs and two declarations. Nothing about the data is assumed.
+
+| Input | What it is |
+|---|---|
+| `input1` | Time series, CSV: a key column and one column per time |
+| `ids` | The canonical id of every row of input1, written by `ptmweave map --key` |
+| `network` | A [ptmweave](https://github.com/bibymaths/ptmweave) network folder (`ptmweave-network/1`) |
+| `time_unit` | Unit of input1's time headers: `min`, `h` or `s` |
+| `value_type` | What input1's values are (below) |
+
+`kinopt validate` checks them with the code the run uses, and lists everything that would not be fitted.
+
+## input1: named times
+
+```text
+site,0,0.5,4,24
+KINA,1.0,1.3,1.9,1.1
+SUBB_S8,1.0,1.1,2.2,1.6
+```
+
+- Each time column is named by its time in `time_unit`, sorted and without repeats; there are at least two. Any number of
+  times is fine: KinOpt has no default time grid. Results are in minutes.
+- Positional headers (`x1`, `x2`, …) are refused, because they do not say which time they are.
+  `phoskintime convert-times` renames them from a list of times.
+- One row per protein or phosphosite, including the kinases' own rows. Other columns are ignored; missing values are an
+  error.
+- `time_points` in `config.toml` (minutes) is an optional check of the headers.
+
+## Value types
+
+KinOpt fits **linear fold changes**. Declare what the values are; they are converted as follows:
+
+| `value_type` | Conversion |
+|---|---|
+| `linear_fc` | used as given |
+| `log2_fc` | 2^v |
+| `intensity` | v / v(baseline), per row |
+| `log2_intensity` | 2^v, then divided by the baseline |
+
+Intensities need `baseline`: a time of input1, in `time_unit`, or `"first"`. A row without a value above zero at the
+baseline is listed and not fitted. A negative value declared as `linear_fc` or `intensity` is an error.
+
+## Canonical ids
+
+Outputs name proteins by UniProt accession and sites by ptmweave id (`P04637-S-15-phospho`). Gene symbols are written next
+to them for display only. The ids come from ptmweave, never from KinOpt:
+
+```bash
+ptmweave map entities.csv --key site -o ids.csv
+```
+
+`entities.csv` holds input1's key column (here `site`) and the columns ptmweave maps from (`uniprot` or `gene`, `residue`,
+`position`, `ptm`). A row whose status is not `ok` (unknown, ambiguous gene, isoform, residue mismatch) is **listed and not
+fitted**; KinOpt does not guess. Two rows with one id, or a row missing from `ids`, is an error.
+
+## Network
+
+KinOpt reads the network folder as ptmweave wrote it (`manifest.json`, `nodes`, `edges`; Parquet or CSV).
+
+| Edge | Use |
+|---|---|
+| `enzyme->site`, sign +1, onto a phospho site with an input1 row | fitted |
+| sign −1 (phosphatase) | reported, not fitted |
+| sign 0 (unknown), another modification, a site without an input1 row | reported, not fitted |
+| other edge types | counted |
+
+- The reported edges are in `network_edges_not_fitted.csv` and the bundle table `excluded_edges`.
+- **Scores are never weights.** Each source's `score_kind` is read from the manifest and recorded.
+- The network's `input.sha256`, the sha256 of its edges file and its licence summary are written to `run_config.json`, the
+  workbook's Metadata sheet and the bundle. `input.sha256` identifies the entity list the network was built for, not its
+  edges; compare `edges_sha256` to know whether two networks have the same edges.
+- A kinase without any input1 series stops the run. With `estimate_missing_kinases = false`, every site of such a kinase
+  is dropped and listed instead.
+
+## Optional prior on alpha
+
+Off by default. With `alpha_prior` (a [ptmlink](https://github.com/bibymaths/ptmlink) bundle) and `alpha_prior_strength`,
+the objective gets a penalty that pulls α towards the kinases' probabilities *p*:
+
+$$
+\frac{\lambda}{N} \sum_{i} \sum_{k} \Big(\alpha_{ik} - \frac{p_{ik}}{\sum_l p_{il}}\Big)^2
+$$
+
+with $\lambda$ the strength and *N* the number of fitted sites. The sum runs over the sites where every kinase has a
+probability; other sites have no prior. The strength has no default.
+
+- Only **calibrated probabilities** are accepted (`ptmlink score --calibration`). A percentile is a rank, not a
+  probability, and is refused. ptmlink publishes no calibration; the prior has only been tested on invented data.
+- ptmlink's scores are **CC BY-NC-SA** data. The licence is written to every output, and the result is non-commercial.
+- The reported objective includes the penalty, which the Summary sheet also gives on its own.
+
+## Upgrading from KinOpt 0.11
+
+| 0.11 | Now |
+|---|---|
+| `x1` … `x14` and `time_points` | columns named by their time, and `time_unit` |
+| fold changes assumed | `value_type` declared |
+| `GeneID`, `Psite` | a key column and `ids.csv` |
+| `input2.csv` | `network/` |
+| `api.validate_inputs(input1, input2)` | `api.validate_config(config)` |
+
+The best route is a new network from `ptmweave build`, which records its sources and licences. To keep an old `input2.csv`,
+use the legacy converter:
+
+```bash
+phoskintime convert-times …                       # name input1's columns by their time
+kinopt entities --input1 input1.csv --input2 input2.csv -o entities.csv
+ptmweave map entities.csv --key entity -o ids.csv
+kinopt convert-input2 input2.csv --ids ids.csv --evidence-class curated -o network
+```
+
+- The key `entity` is `GENE` or `GENE|S_15`. An input1 with `GeneID` and `Psite` columns can be used with it as it is.
+- input2 does not record the evidence class, source, version or licence of its edges. You state the evidence class; the
+  network says licence *unknown* and *no redistribution*, so its edges are not copied into bundles.
+- Results folders of 0.11 are read by 0.11. Bundles of schema 1.0 can still be checked.
+- 0.11 left the first row of input1 out when it looked for kinases without series; every row counts now. `scaling_method =
+  "log"`, which failed with pandas 3, works again.

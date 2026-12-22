@@ -6,7 +6,7 @@ Security (the machine may be shared with other users):
 - every request must carry the session token, in the URL (``?token=``) or the ``X-KinOpt-Token`` header; it is
   compared in constant time and requests without it get 403;
 - the ``Host`` header must name the loopback address (against DNS rebinding);
-- uploads: only the roles input1 and input2, only ``.csv``, at most ``Session.max_upload_bytes`` (checked from
+- uploads: only the roles input1, ids (``.csv``) and network (the files of a ptmweave network), at most ``Session.max_upload_bytes`` (checked from
   Content-Length before the body is read);
 - paths from the browser are resolved inside the working folder and refused if they leave it;
 - responses carry ``Referrer-Policy: no-referrer`` (the token is in the URL), ``X-Content-Type-Options: nosniff``,
@@ -147,17 +147,14 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(200, {"path": s.save_upload(role, filename, data), "bytes": len(data)})
             elif path == "/api/validate":
                 body = self._body_json()
-                self._json(200, s.validate(body.get("input1", "inputs/input1.csv"),
-                                           body.get("input2", "inputs/input2.csv"),
-                                           bool(body.get("estimate_missing_kinases", True))))
+                self._json(200, s.validate(body.get("settings", {})))
             elif path == "/api/config/check":
                 body = self._body_json()
                 cfg = s.run_config(body.get("settings", {}))
                 self._json(200, {"ok": True, "config": cfg.to_dict()})
             elif path == "/api/run":
                 body = self._body_json()
-                run_id = s.start_run(body.get("settings", {}), body.get("input1", "inputs/input1.csv"),
-                                     body.get("input2", "inputs/input2.csv"))
+                run_id = s.start_run(body.get("settings", {}))
                 self._json(200, {"run": run_id})
             elif path == "/api/run/cancel":
                 body = self._body_json()

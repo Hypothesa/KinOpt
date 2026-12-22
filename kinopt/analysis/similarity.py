@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from kinopt.local.utils.timecols import time_columns
 from kinopt.analysis.network import _PSITE, _find_col
 
 
@@ -93,8 +94,7 @@ def curve_similarity(observed: pd.DataFrame, estimated: pd.DataFrame, time_point
         estimated (pandas.DataFrame): Estimated sheet (``Gene``, ``Psite``, time columns).
         time_points (array-like | None): Time points in minutes, from the run's configuration (required; None
             uses the column index).
-        time_cols (list[str] | None): Curve columns; default: all numeric columns except the identifiers
-            (script behaviour).
+        time_cols (list[str] | None): Curve columns; default: the columns named by a time.
         align (str): ``"key"`` matches rows on (protein, psite); ``"position"`` pairs rows by order, as the
             script did (KinOpt's exporter writes both sheets in the same order, so both give the same result).
 
@@ -118,10 +118,7 @@ def curve_similarity(observed: pd.DataFrame, estimated: pd.DataFrame, time_point
     def curve_cols(df, ids):
         if time_cols is not None:
             return list(time_cols)
-        cols = [c for c in df.columns if c not in ids and pd.api.types.is_numeric_dtype(df[c])]
-        if not cols:
-            raise ValueError("No numeric curve columns found after excluding metadata columns.")
-        return cols
+        return time_columns([c for c in df.columns if c not in ids], what="curves")
 
     y_obs = observed[curve_cols(observed, {g_obs, p_obs})].to_numpy(dtype=np.float64)
     est = estimated.reset_index(drop=True)

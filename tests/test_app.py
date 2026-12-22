@@ -17,7 +17,14 @@ from test_api import write_project
 
 _SAMPLE = write_project(Path(tempfile.mkdtemp(prefix="kinopt_app_inputs_")))
 INPUT1 = (_SAMPLE / "data" / "input1.csv").read_text()
-INPUT2 = (_SAMPLE / "data" / "input2.csv").read_text()
+IDS = (_SAMPLE / "data" / "ids.csv").read_text()
+
+
+def _upload_all(session):
+    session.save_upload("input1", "input1.csv", INPUT1.encode())
+    session.save_upload("ids", "ids.csv", IDS.encode())
+    for path in sorted((_SAMPLE / "data" / "network").iterdir()):
+        session.save_upload("network", path.name, path.read_bytes())
 
 
 @pytest.fixture()
@@ -71,7 +78,7 @@ def test_path_traversal_is_rejected(server, tmp_path):
         session.resolve("../outside.csv")
     with pytest.raises(PathError):
         session.resolve("/etc/passwd")
-    code, _ = _api(base, session, "/api/validate", {"input1": "../../etc/passwd", "input2": "inputs/input2.csv"})
+    code, _ = _api(base, session, "/api/validate", {"settings": {"input1": "../../etc/passwd"}})
     assert code == 400
     code, _ = _req(base + f"/api/bundle?run=../..&token={session.token}")
     assert code in (400, 404)
@@ -92,6 +99,18 @@ def test_upload_size_limit_and_file_types(server):
     code, _ = _req(base + "/api/upload?role=input1&filename=ok.csv", data=INPUT1.encode()[:4000], headers=h,
                    method="POST")
     assert code == 200 and (session.workdir / "inputs" / "input1.csv").exists()
+
+
+def test_network_files_are_stored_as_one_folder(server):
+    session, base = server
+    h = {"X-KinOpt-Token": session.token}
+    up = lambda name: _req(base + f"/api/upload?role=network&filename={name}", data=b"x", headers=h, method="POST")[0]  # noqa: E731
+    assert up("edges.csv") == 200 and up("edges.parquet") == 200
+    folder = session.workdir / "inputs" / "network"
+    assert [p.name for p in folder.iterdir()] == ["edges.parquet"]  # never two versions of a table
+    for name in ("other.csv", "..%2Fedges.csv", "nodes.exe"):
+        assert up(name) == 415
+    assert session.files() == ["inputs/network/edges.parquet"]
 
 
 def test_settings_cannot_redirect_outputs(server):
@@ -120,9 +139,8 @@ def test_gui_backend_and_cli_give_identical_results(tmp_path, capfd):
     cli = pd.read_excel(proj / "results" / "kinopt_results.xlsx", sheet_name=None)
 
     session = Session(tmp_path / "gui", max_upload_bytes=1 << 20, config=proj / "config.toml")
-    session.save_upload("input1", "input1.csv", INPUT1.encode())
-    session.save_upload("input2", "input2.csv", INPUT2.encode())
-    assert session.validate("inputs/input1.csv", "inputs/input2.csv")["ok"]
+    _upload_all(session)
+    assert session.validate({})["ok"]
     settings = {"n_starts": 2, "plots": False, "fit_analysis": False, "report": False}
     capfd.readouterr()
     run_id = session.start_run(settings)
@@ -133,7 +151,7 @@ def test_gui_backend_and_cli_give_identical_results(tmp_path, capfd):
     gui = pd.read_excel(session.run_dir(run_id) / "kinopt_results.xlsx", sheet_name=None)
     for sheet, col in (("Alpha Values", "Alpha"), ("Beta Values", "Beta")):
         np.testing.assert_array_equal(gui[sheet][col].to_numpy(), cli[sheet][col].to_numpy())
-    np.testing.assert_array_equal(gui["Estimated"].iloc[:, 2:].to_numpy(), cli["Estimated"].iloc[:, 2:].to_numpy())
+    pd.testing.assert_frame_equal(gui["Estimated"], cli["Estimated"], check_exact=True)
 
     log = "\n".join(session.status(run_id)["log"])
     assert str(session.workdir) not in log and "<workdir>/runs/" in log
@@ -147,8 +165,7 @@ def test_gui_backend_and_cli_give_identical_results(tmp_path, capfd):
 
 def test_a_run_can_be_cancelled(tmp_path):
     session = Session(tmp_path / "gui", max_upload_bytes=1 << 20, config=_SAMPLE / "config.toml")
-    session.save_upload("input1", "input1.csv", INPUT1.encode())
-    session.save_upload("input2", "input2.csv", INPUT2.encode())
+    _upload_all(session)
     run_id = session.start_run({"n_starts": 400, "n_jobs": 1, "plots": False, "fit_analysis": False,
                                 "report": False})
     time.sleep(3)

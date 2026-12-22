@@ -4,10 +4,10 @@
 Usage:
     python run_kinopt.py                                  # writes and fits the synthetic example project
     python run_kinopt.py --config config.toml             # your project: settings and inputs from config.toml
-    python run_kinopt.py --config config.toml --input1 a.csv --input2 b.csv --out results --n-starts 64
+    python run_kinopt.py --config config.toml --input1 a.csv --ids ids.csv --network network/ --out results
 
-Needs KinOpt 0.11 or later (``pip install kinopt``). Every setting, including the time points of input1's columns,
-comes from the config.toml; the options here override the inputs, the results folder and the number of starts.
+Needs KinOpt with bundle contract 1.1 (later than 0.11.0). Every setting, including the unit of input1's times and its
+value type, comes from the config.toml; the options here override the inputs, the results folder and the number of starts.
 """
 import argparse
 from pathlib import Path
@@ -23,19 +23,20 @@ def main():
     p.add_argument("--config", type=Path, default=None,
                    help="config.toml (default: write the synthetic example project into ./kinopt_example)")
     p.add_argument("--input1", type=Path, default=None, help="time series CSV (overrides the config)")
-    p.add_argument("--input2", type=Path, default=None, help="interactions CSV (overrides the config)")
+    p.add_argument("--ids", type=Path, default=None, help="canonical ids from ptmweave map (overrides the config)")
+    p.add_argument("--network", type=Path, default=None, help="ptmweave network folder (overrides the config)")
     p.add_argument("--out", type=Path, default=Path("kinopt_results"), help="results folder")
     p.add_argument("--n-starts", type=int, default=None, help="multistart starts (overrides the config)")
     args = p.parse_args()
 
     config_file = args.config or write_example(Path("kinopt_example"))
     overrides = {"results_dir": args.out, "plots": False, "fit_analysis": False}
-    for name in ("input1", "input2", "n_starts"):
+    for name in ("input1", "ids", "network", "n_starts"):
         if getattr(args, name) is not None:
             overrides[name] = getattr(args, name)
     config = api.load_config(config_file, **overrides)
 
-    report = api.validate_inputs(config.input1, config.input2)
+    report = api.validate_config(config)
     for row in report.checks.itertuples():
         print(f"[{row.status}] {row.check} {row.detail}")
     if not report.ok:

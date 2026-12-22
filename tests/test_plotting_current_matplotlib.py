@@ -6,7 +6,7 @@ import numpy as np
 
 from kinopt.local.exporter import plotout, sheetutils
 from kinopt.local.utils.params import compute_metrics, extract_parameters
-from test_k1_kinase_ordering import INPUT2_ROWS, _build, _full_df, _interact_df
+from test_k1_kinase_ordering import INPUT2_ROWS, TIMES, _build, _full_df, _interact_df
 
 
 def test_output_results_plots_without_cm_get_cmap(tmp_path, monkeypatch):
@@ -21,5 +21,5 @@ def test_output_results_plots_without_cm_get_cmap(tmp_path, monkeypatch):
     sheetutils.output_results(m.P_initial, m.P_array, metrics[0], metrics[1], alpha, beta,
                               SimpleNamespace(success=True, message="synthetic", nit=0, nfev=0, fun=0.0),
                               *metrics[2:],
-                              out_file=tmp_path / "kinopt_results.xlsx", out_dir=tmp_path)
+                              out_file=tmp_path / "kinopt_results.xlsx", out_dir=tmp_path, time_points=TIMES)
     assert any(p.name.startswith("SUB1_") for p in tmp_path.iterdir())

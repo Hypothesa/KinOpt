@@ -1,4 +1,4 @@
-"""Input loading and scaling, output file organization and the HTML report for kinopt.local."""
+"""Input scaling, output file organization and the HTML report for kinopt.local."""
 
 import os, re, shutil
 from pathlib import Path
@@ -47,40 +47,24 @@ def copy_workbook_to_ode_data_dir(out_file, ode_data_dir, requested):
     return dest
 
 
-def load_and_scale_data(estimate_missing, scaling_method, split_point, seg_points, input1=None, input2=None):
-    """Read input1 and input2, scale the input1 time series and parse the input2 kinase lists.
-
-    The ``Kinase`` column of input2 (``{KIN1,KIN2}`` strings) becomes a list of names. When
-    ``estimate_missing`` is false, input2 rows are dropped unless all their kinases appear as a GeneID
-    of input1 (the first input1 row is not considered).
+def load_and_scale_data(scaling_method, split_point, seg_points, prepared):
+    """Scale the prepared time series and select the observed rows of the fitted sites.
 
     Args:
-        estimate_missing (bool): Keep input2 rows whose kinases have no input1 rows.
-        scaling_method (str): Scaling method for the ``x1`` ... ``x14`` columns (see ``apply_scaling``).
+        scaling_method (str): Scaling method for the time columns (see ``apply_scaling``).
         split_point (int): Split column index for ``temporal`` scaling.
         seg_points (list[int] | None): Segment boundaries for ``segmented`` scaling.
-        input1 (str | Path | None): input1 CSV; defaults to ``INPUT1`` from config.toml.
-        input2 (str | Path | None): input2 CSV; defaults to ``INPUT2`` from config.toml.
+        prepared (kinopt.inputs.PreparedInputs): The inputs from ``kinopt.inputs.prepare_inputs``.
 
     Returns:
-        tuple: ``(full_df, interaction_df, observed)``: scaled input1, input2 with parsed kinase lists,
-        and the input1 rows of the input2 sites (inner merge on ``GeneID`` and ``Psite``).
+        tuple: ``(full_df, interaction_df, observed)``: the scaled series, the sites with their kinase lists,
+        and the series rows of the sites (inner merge on ``GeneID`` and ``Psite``).
     """
-    full_hgnc_df = pd.read_csv(constants.INPUT1 if input1 is None else input1)
-    time_series_cols = time_columns(full_hgnc_df.columns)
-    full_hgnc_df = apply_scaling(full_hgnc_df, time_series_cols, scaling_method, split_point, seg_points)
-    interaction_df = pd.read_csv(constants.INPUT2 if input2 is None else input2, header=0)
-    if estimate_missing:
-        observed = full_hgnc_df.merge(interaction_df.iloc[:, :2], on=["GeneID", "Psite"])
-        interaction_df['Kinase'] = interaction_df['Kinase'].str.strip('{}').apply(
-            lambda x: [k.strip() for k in x.split(',')])
-    else:
-        interaction_df = interaction_df[interaction_df['Kinase'].apply(
-            lambda k: all(kinase in set(full_hgnc_df['GeneID'][1:]) for kinase in k.strip('{}').split(',')))]
-        interaction_df['Kinase'] = interaction_df['Kinase'].str.strip('{}').apply(
-            lambda x: [k.strip() for k in x.split(',')])
-        observed = full_hgnc_df.merge(interaction_df.iloc[:, :2], on=["GeneID", "Psite"])
-    return full_hgnc_df, interaction_df, observed
+    full_df = prepared.series.copy()
+    full_df = apply_scaling(full_df, time_columns(full_df.columns), scaling_method, split_point, seg_points)
+    interaction_df = prepared.interactions.copy()
+    observed = full_df.merge(interaction_df.iloc[:, :2], on=["GeneID", "Psite"])
+    return full_df, interaction_df, observed
 
 
 def apply_scaling(df, cols, method, split_point, seg_points):
@@ -110,7 +94,8 @@ def apply_scaling(df, cols, method, split_point, seg_points):
         DataFrame: ``df``.
 
     Raises:
-        ValueError: ``method`` is ``"segmented"`` and ``seg_points`` is empty or ``None``.
+        ValueError: ``method`` is ``"segmented"`` and ``seg_points`` does not run from 0 to the number of columns,
+            or ``method`` is ``"temporal"`` and ``split_point`` leaves one part empty.
     """
     if method == 'min_max':
         scaler = MinMaxScaler()
@@ -118,8 +103,10 @@ def apply_scaling(df, cols, method, split_point, seg_points):
             df[cols].apply(lambda r: scaler.fit_transform(r.values.reshape(-1, 1)).flatten(), axis=1).tolist(),
             index=df.index)
     elif method == 'log':
-        df[cols] = df[cols].applymap(np.log)
+        df[cols] = df[cols].map(np.log)
     elif method == 'temporal':
+        if not 0 < split_point < len(cols):
+            raise ValueError(f"split_point {split_point} does not split the {len(cols)} time points of input1")
         first, second = cols[:split_point], cols[split_point:]
         scaler1, scaler2 = MinMaxScaler(), MinMaxScaler()
         df[first] = scaler1.fit_transform(df[first])
@@ -127,6 +114,9 @@ def apply_scaling(df, cols, method, split_point, seg_points):
     elif method == 'segmented':
         if not seg_points:
             raise ValueError("Segment points must be provided.")
+        if seg_points[0] != 0 or seg_points[-1] != len(cols) or any(a >= b for a, b in zip(seg_points, seg_points[1:])):
+            raise ValueError(f"segment_points {list(seg_points)} must increase from 0 to {len(cols)}, the number of "
+                             "time points of input1")
         for seg in [cols[seg_points[i]:seg_points[i + 1]] for i in range(len(seg_points) - 1)]:
             df[seg] = MinMaxScaler().fit_transform(df[seg])
     elif method == 'slope':

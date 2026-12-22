@@ -25,9 +25,9 @@ def test_example_project_is_generated_not_shipped(tmp_path):
     pkg = Path(kinopt.examples.__file__).parent
     assert not [p for p in pkg.rglob("*") if p.suffix in (".csv", ".xlsx", ".tsv")]
     paths = example_inputs(tmp_path / "gen")
-    assert all(p.is_file() for p in paths.values())
+    assert all(p.exists() for p in paths.values())
     cfg = write_example(tmp_path / "p")
-    assert cfg.name == "config.toml" and (tmp_path / "p" / "data" / "input2.csv").exists()
+    assert cfg.name == "config.toml" and (tmp_path / "p" / "data" / "network" / "manifest.json").exists()
     with pytest.raises(FileExistsError):
         write_example(tmp_path / "p")
 

@@ -1,0 +1,39 @@
+# Proposal: kinopt-vis reads bundle 1.1
+
+For the owner and kinopt-vis. Nothing in kinopt-vis was changed. The contract is
+[`contracts/kinopt/1.1`](https://github.com/bibymaths/KinOpt/tree/main/contracts/kinopt/1.1); the fields are described
+under [Run bundle](../bundle.md).
+
+## What breaks without a change
+
+A reader that accepts schema major 1 opens a 1.1 bundle: no table or column of 1.0 is gone. But `protein`, `kinase`,
+`entity` and the labels built from them now hold UniProt accessions, so plots would show `P04637` where they showed `TP53`.
+A reader that compares `bundle_schema` with `"1.0"` refuses the bundle.
+
+## Proposed changes
+
+1. **Accept 1.0 and 1.1.** Check each against its own `tables.json`; ignore unknown columns, tables and manifest fields.
+2. **Names.** Show `gene` and `kinase_gene`, with the accession or `site_id` in the tooltip and in exports. Join and filter
+   on the ids only, because two proteins can share a symbol. Where the symbol is null, show the accession.
+3. **Times.** Read the tables' `time` (minutes) and place points at their real spacing. Offer `time.time_unit` for the
+   axis. Do not assume 14 points.
+4. **Sources and licences.** A panel with `network_provenance` (sources, versions, `score_kind`, both hashes) and
+   `licences`. Show a visible note for `non_commercial` and `no_redistribution`, and put the licences into exported
+   figures and tables.
+5. **What was not fitted.** List `identifiers.unresolved`, `values.series_without_baseline` and the table `excluded_edges`
+   (phosphatase edges with sign −1). Draw those edges, if at all, unlike fitted ones and without a weight.
+6. **Every start.** Show the spread of α and β over the accepted starts from `multistart_parameters` and `multistart`
+   (`accepted`), next to the selected start.
+7. **Signs.** Keep negative β, with `weight_signs.beta` as the explanation. Do not label them inhibition.
+8. **Prior.** If `alpha_prior` is not null, say so wherever α is shown: source, strength, licence. `edge_weights` then has
+   a nullable column `alpha_prior` with the prior mean.
+9. **By reference.** Inputs with `copied: false` have no `path`: show them as referenced, not as missing files.
+
+## Tests
+
+Build fixtures from KinOpt's invented example (`kinopt example`, then `kinopt run`) and keep one 1.0 bundle.
+
+## Open questions for the owner
+
+- Should kinopt-vis refuse to export from a bundle with `no_redistribution`, or only warn? Proposed: warn.
+- The study viewer (phoskintime-vis) may show both; should symbols and colours be shared between the two?

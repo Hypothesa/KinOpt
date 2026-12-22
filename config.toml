@@ -27,23 +27,22 @@ ode_data_dir  = "data"
 # --------------------
 # Input files (relative to data_dir)
 # --------------------
-input1 = "input1.csv"   # kinase / protein abundance
-input2 = "input2.csv"   # phosphosite data
+input1  = "input1.csv"   # time series: the key column of ids and one column per time, named by the time
+network = "network"      # ptmweave network folder (ptmweave-network/1); KinOpt fits its enzyme->site edges
+ids     = "ids.csv"      # canonical ids of input1's rows: `ptmweave map ENTITIES --key COLUMN -o ids.csv`
+
+# --------------------
+# What input1 holds. REQUIRED: a run stops until both are declared
+# --------------------
+# time_unit  = "min"        # unit of the time headers: min | h | s
+# value_type = "linear_fc"  # linear_fc | log2_fc | intensity | log2_intensity
+# baseline   = 0            # intensities only: the reference time in time_unit, or "first"
+# time_points = [...]       # optional check: the times input1 must have, in minutes
 
 # --------------------
 # Output
 # --------------------
 out_file = "kinopt_results.xlsx"
-
-# --------------------
-# Time grid (minutes)
-# --------------------
-time_points = [
-  0.0, 0.5, 0.75, 1.0,
-  2.0, 4.0, 8.0, 16.0,
-  30.0, 60.0, 120.0,
-  240.0, 480.0, 960.0
-]
 
 # --------------------
 # Default optimization parameters
@@ -65,7 +64,7 @@ scaling_method = "none"
 # Used for temporal scaling
 split_point = 9
 
-# Used for segmented scaling
+# Used for segmented scaling: column indices, from 0 to the number of time points
 segment_points = [0, 3, 6, 9, 14]
 
 # Optimization method (local)
@@ -89,6 +88,19 @@ start_seed = 20260115
 n_starts = 64
 jitter_scale = 0.10
 
+# Opt-in prior on alpha from a ptmlink bundle with calibrated probabilities (CC BY-NC-SA data: the licence is
+# recorded in the results). Both keys are needed; the strength has no default.
+# alpha_prior = "ptmlink"
+# alpha_prior_strength = 0.1
+
 [kinopt.modes.local]
 # Trust the defaults; override if needed
 method = "scipy-slsqp"
+
+# ============================================================
+# Preprocessing of the raw tables (python -m processing.cleanup)
+# ============================================================
+# The MS table numbers its time points (unit_time 0, 1, ...). Declare the time of each index in minutes; there is no
+# default grid.
+# [processing]
+# ms_times = [...]

@@ -7,7 +7,7 @@ import pytest
 
 from kinopt.local.exporter import sheetutils
 from kinopt.local.utils.params import compute_metrics, extract_parameters
-from test_k1_kinase_ordering import INPUT2_ROWS, _build, _full_df, _interact_df
+from test_k1_kinase_ordering import INPUT2_ROWS, TIMES, _build, _full_df, _interact_df
 
 
 @pytest.mark.parametrize("loss_type", ["weighted", "base"])
@@ -25,7 +25,7 @@ def test_summary_has_labelled_objective_and_true_sse(tmp_path, monkeypatch, loss
     result = SimpleNamespace(success=True, message="synthetic", nit=0, nfev=0, fun=0.123456)
     sheetutils.output_results(m.P_initial, m.P_array, metrics[0], metrics[1], alpha, beta, result, *metrics[2:],
                               loss_type=loss_type,
-                              out_file=tmp_path / "kinopt_results.xlsx")
+                              out_file=tmp_path / "kinopt_results.xlsx", time_points=TIMES)
     summary = pd.read_excel(tmp_path / "kinopt_results.xlsx", sheet_name="Summary").set_index("Metric").Value
     assert "SSE" in summary.index and f"Objective ({loss_type})" in summary.index
     assert float(summary[f"Objective ({loss_type})"]) == pytest.approx(0.123456)

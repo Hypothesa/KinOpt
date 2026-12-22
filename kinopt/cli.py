@@ -12,12 +12,16 @@ from pathlib import Path
 
 _RUN_OPTIONS = {
     # option: (RunConfig field, type)
-    "--input1": ("input1", Path), "--input2": ("input2", Path), "--results-dir": ("results_dir", Path),
+    "--input1": ("input1", Path), "--network": ("network", Path), "--ids": ("ids", Path),
+    "--time-unit": ("time_unit", str), "--value-type": ("value_type", str), "--baseline": ("baseline", str),
+    "--results-dir": ("results_dir", Path),
     "--method": ("method", str), "--n-starts": ("n_starts", int), "--jitter-scale": ("jitter_scale", float),
     "--start-seed": ("start_seed", int), "--loss-type": ("loss_type", str),
     "--lower-bound": ("lower_bound", float), "--upper-bound": ("upper_bound", float),
     "--prediction-transform": ("prediction_transform", str), "--n-jobs": ("n_jobs", int),
+    "--alpha-prior": ("alpha_prior", Path), "--alpha-prior-strength": ("alpha_prior_strength", float),
 }
+_INPUT_OPTIONS = ("--input1", "--network", "--ids", "--time-unit", "--value-type", "--baseline")
 
 
 def _add_config(p):
@@ -35,7 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run", help="fit the model (settings from config.toml, overridable here)")
     _add_config(p)
     from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
+    from kinopt.inputs import VALUE_TYPES
+    from kinopt.inputs.legacy import EVIDENCE_CLASSES
+    from kinopt.local.utils.timecols import TIME_UNITS
     choices = {"--method": list(METHODS) + list(METHOD_ALIASES), "--prediction-transform": ["clip", "none", "softplus"],
+               "--time-unit": list(TIME_UNITS), "--value-type": list(VALUE_TYPES),
                "--loss-type": ["base", "weighted", "softl1", "cauchy", "arctan"]}
     for opt, (field, typ) in _RUN_OPTIONS.items():
         p.add_argument(opt, type=typ, default=None, choices=choices.get(opt),
@@ -53,11 +61,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-input-mb", type=float, default=50.0,
                    help="inputs larger than this are referenced by sha256, not copied (default 50)")
 
-    p = sub.add_parser("validate", help="check input1 and input2 before a run")
+    p = sub.add_parser("validate", help="check input1, the ids and the network before a run")
     _add_config(p)
-    p.add_argument("--input1", type=Path, default=None)
-    p.add_argument("--input2", type=Path, default=None)
-    p = sub.add_parser("example", help="write the synthetic example project (config.toml and two CSV files)")
+    for opt in _INPUT_OPTIONS:
+        field, typ = _RUN_OPTIONS[opt]
+        p.add_argument(opt, type=typ, default=None, choices=choices.get(opt), help=f"overrides `{field}` of config.toml")
+
+    p = sub.add_parser("entities", help="list the names of old input files for `ptmweave map --key entity`")
+    p.add_argument("--input1", type=Path, default=None, help="input1 with GeneID and Psite columns")
+    p.add_argument("--input2", type=Path, default=None, help="legacy input2 (GeneID, Psite, Kinase)")
+    p.add_argument("-o", "--out", type=Path, default=Path("entities.csv"))
+
+    p = sub.add_parser("convert-input2", help="legacy: write a ptmweave-network/1 folder from input2.csv")
+    p.add_argument("input2", type=Path)
+    p.add_argument("--ids", type=Path, required=True, help="output of `ptmweave map entities.csv --key entity`")
+    p.add_argument("--evidence-class", choices=EVIDENCE_CLASSES, required=True,
+                   help="evidence class of the edges (input2 does not record it)")
+    p.add_argument("-o", "--out", type=Path, default=Path("network"), help="folder to write (must not exist)")
+
+    p = sub.add_parser("example", help="write the synthetic example project (config.toml, data/input1.csv, data/ids.csv, data/network/)")
     p.add_argument("folder", type=Path)
     p.add_argument("--n-starts", type=int, default=4)
 
@@ -67,7 +89,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("readout", help="network readout of a results folder: every analysis table as CSV")
     p.add_argument("results_dir", type=Path)
     p.add_argument("--out", type=Path, default=None, help="output folder (default <results_dir>/readout)")
-    p.add_argument("--input1", type=Path, default=None, help="input1 (default: the path recorded by the run)")
 
     p = sub.add_parser("similarity", help="Fréchet distance between observed and estimated series per site")
     p.add_argument("results_dir", type=Path)
@@ -91,7 +112,7 @@ def _readout(args) -> int:
     from kinopt.analysis import network_readout
     out = args.out or args.results_dir / "readout"
     out.mkdir(parents=True, exist_ok=True)
-    for name, table in network_readout(args.results_dir, input1=args.input1).items():
+    for name, table in network_readout(args.results_dir).items():
         table.to_csv(out / f"{name}.csv", index=False)
     print(f"readout tables in {out}")
     return 0
@@ -136,15 +157,34 @@ def _bundle(args) -> int:
     return 0
 
 
+def _entities(args) -> int:
+    from kinopt.inputs.legacy import write_entities
+    n, left_out = write_entities(args.out, args.input1, args.input2)
+    for label in left_out:
+        print(f"left out: {label} (not one residue and position)")
+    print(f"{n} entities in {args.out}; next: ptmweave map {args.out} --key entity -o ids.csv")
+    return 0
+
+
+def _convert_input2(args) -> int:
+    import json
+    from kinopt.inputs.legacy import convert_input2
+    out = convert_input2(args.input2, args.ids, args.out, args.evidence_class)
+    manifest = json.loads((out / "manifest.json").read_text())
+    for u in manifest["unmapped"]:
+        print(f"unmapped: {u['entity']} ({u['reason']})")
+    print(f"network in {out}: {manifest['counts']['edges']} edges, licence unknown")
+    return 0
+
+
 def _validate(args) -> int:
     from kinopt import api
-    if args.input1 is None or args.input2 is None:
-        config = api.load_config(args.config)
-        input1, input2 = args.input1 or config.input1, args.input2 or config.input2
-        estimate = config.estimate_missing_kinases
-    else:
-        input1, input2, estimate = args.input1, args.input2, True
-    report = api.validate_inputs(input1, input2, estimate_missing_kinases=estimate)
+    overrides = {}
+    for opt in _INPUT_OPTIONS:
+        value = getattr(args, opt.lstrip("-").replace("-", "_"))
+        if value is not None:
+            overrides[_RUN_OPTIONS[opt][0]] = value
+    report = api.validate_config(api.load_config(args.config, **overrides))
     for row in report.checks.itertuples():
         print(f"[{row.status:7s}] {row.check}" + (f" ({row.count})" if row.count else "")
               + (f": {row.detail}" if row.detail else ""))
@@ -160,9 +200,16 @@ def main(argv=None) -> int:
     Returns:
         int: Exit status.
     """
+    from kinopt.inputs import InputError
     args = build_parser().parse_args(argv)
-    return {"run": _run, "validate": _validate, "bundle": _bundle, "readout": _readout,
-            "similarity": _similarity, "example": _example, "app": _app}[args.command](args)
+    commands = {"run": _run, "validate": _validate, "bundle": _bundle, "readout": _readout,
+            "similarity": _similarity, "example": _example, "app": _app,
+            "entities": _entities, "convert-input2": _convert_input2}
+    try:
+        return commands[args.command](args)
+    except InputError as exc:  # a file that breaks its contract: the message says what to do, no traceback
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 def console_main() -> None:

@@ -12,22 +12,27 @@ import pytest
 
 import kinopt
 from kinopt import api
-from test_k1_kinase_ordering import INPUT2_ROWS, SERIES_ROWS, _full_df
+from kinopt.examples import ACCESSIONS, ids_table, write_network
+from test_k1_kinase_ordering import INPUT2_ROWS, SERIES_ROWS, TIME, _full_df
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def write_project(folder, n_starts=2):
-    """A small synthetic project: data/input1.csv, data/input2.csv and a config.toml with few starts."""
+    """A small invented project: data/input1.csv, data/ids.csv, data/network/ and a config.toml with few starts."""
     data = Path(folder) / "data"
     data.mkdir(parents=True, exist_ok=True)
-    _full_df().to_csv(data / "input1.csv", index=False)
-    pd.DataFrame([{"GeneID": g, "Psite": p, "Kinase": "{" + ",".join(k) + "}"} for g, p, k in INPUT2_ROWS]).to_csv(
-        data / "input2.csv", index=False)
+    ids = ids_table(SERIES_ROWS)
+    ids.to_csv(data / "ids.csv", index=False)
+    series = _full_df()[TIME]
+    series.insert(0, "series", ids["series"])
+    series.to_csv(data / "input1.csv", index=False)
+    write_network(data / "network", [(g, p, ",".join(k)) for g, p, k in INPUT2_ROWS])
     cfg = (ROOT / "config.toml").read_text()
     cfg = cfg.replace('results_dir   = "results_test"', 'results_dir   = "results"')
     cfg = cfg.replace('logs_dir      = "results_test/logs"', 'logs_dir      = "results/logs"')
     cfg = cfg.replace("n_starts = 64", f"n_starts = {n_starts}")
+    cfg = cfg.replace("[kinopt]\n", '[kinopt]\ntime_unit = "min"\nvalue_type = "linear_fc"\n', 1)
     (Path(folder) / "config.toml").write_text(cfg)
     return Path(folder)
 
@@ -52,22 +57,38 @@ def test_load_config_reads_toml_and_applies_overrides(tmp_path):
 
 def test_validate_inputs_reports_problems(tmp_path):
     proj = write_project(tmp_path)
-    ok = api.validate_inputs(proj / "data" / "input1.csv", proj / "data" / "input2.csv")
+    data = proj / "data"
+    ok = api.validate_inputs(data / "input1.csv", data / "network", data / "ids.csv", "min", "linear_fc")
     assert ok.ok and ok.errors.empty
     assert ok.coverage["sites"] == 4 and ok.coverage["kinases"] == 3 and ok.coverage["kinases_with_series"] == 3
 
-    bad2 = pd.read_csv(proj / "data" / "input2.csv")
-    bad2 = pd.concat([bad2, pd.DataFrame([{"GeneID": "SUB9", "Psite": "S_9", "Kinase": "{NOPE}"},
-                                          {"GeneID": "SUB1", "Psite": "S_10", "Kinase": "{MK}"}])])
-    bad2.to_csv(tmp_path / "bad2.csv", index=False)
-    rep = api.validate_inputs(proj / "data" / "input1.csv", tmp_path / "bad2.csv")
-    codes = set(rep.checks.loc[rep.checks.status != "ok", "check"])
-    assert {"site without input1 row", "kinase without series", "duplicated site"} <= codes
-    assert not rep.ok
+    # a kinase without any series: an error, or a dropped site with estimate_missing_kinases=False
+    input1 = pd.read_csv(data / "input1.csv")
+    no_ak = input1[input1["series"] != "AK"]
+    rep = api.validate_inputs(no_ak, data / "network", data / "ids.csv", "min", "linear_fc")
+    assert set(rep.errors["check"]) == {"kinase without series"} and ACCESSIONS["AK"] in rep.errors["detail"].iloc[0]
+    rep = api.validate_inputs(no_ak, data / "network", data / "ids.csv", "min", "linear_fc",
+                              estimate_missing_kinases=False)
+    assert rep.ok and len(rep.skipped) == 2 and rep.coverage["sites"] == 2
 
-    pd.read_csv(proj / "data" / "input1.csv").drop(columns=["x3"]).to_csv(tmp_path / "bad1.csv", index=False)
-    rep = api.validate_inputs(tmp_path / "bad1.csv", proj / "data" / "input2.csv")
-    assert "missing columns" in set(rep.errors["check"])
+    # an undeclared unit or value type is an error, never a guess
+    for unit, kind in (("", "linear_fc"), ("min", ""), ("min", "fold change")):
+        assert not api.validate_inputs(input1, data / "network", data / "ids.csv", unit, kind).ok
+
+
+def test_api_and_cli_refuse_positional_columns(tmp_path, capsys):
+    from kinopt.cli import main
+    proj = write_project(tmp_path)
+    path = proj / "data" / "input1.csv"
+    df = pd.read_csv(path)
+    df.columns = ["series"] + [f"x{i}" for i in range(1, len(df.columns))]
+    df.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="phoskintime convert-times"):
+        api.run(api.load_config(proj / "config.toml"))
+    assert main(["validate", "--config", str(proj / "config.toml")]) == 1
+    assert "phoskintime convert-times" in capsys.readouterr().out
+    assert main(["run", "--config", str(proj / "config.toml")]) == 1
+    assert "phoskintime convert-times" in capsys.readouterr().err
 
 
 def test_run_writes_results_kkt_and_provenance(tmp_path):
@@ -104,7 +125,7 @@ def test_cli_and_api_give_identical_results(tmp_path):
     b = pd.read_excel(api_proj / "results" / "kinopt_results.xlsx", sheet_name=None)
     for sheet, col in (("Alpha Values", "Alpha"), ("Beta Values", "Beta")):
         np.testing.assert_array_equal(a[sheet][col].to_numpy(), b[sheet][col].to_numpy())
-    np.testing.assert_array_equal(a["Estimated"].iloc[:, 2:].to_numpy(float), b["Estimated"].iloc[:, 2:].to_numpy(float))
+    pd.testing.assert_frame_equal(a["Estimated"], b["Estimated"], check_exact=True)
 
 
 def test_quiet_run_keeps_the_console_clean_and_the_log_complete(tmp_path, capfd):
