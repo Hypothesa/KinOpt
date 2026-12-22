@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from kinopt.bundle import check_bundle
@@ -63,3 +64,9 @@ def test_the_second_study_reports_every_kind_of_kinase(tmp_path):
     assert data["sites_without_kinase"] == [f"{b}-S-15-phospho", f"{b}-T-25-phospho"]
     weights = pd.read_excel(result.workbook, sheet_name="Alpha Values").set_index(["Site ID", "Kinase"])
     assert set(weights.index[weights["Conditional"]].get_level_values(0)) == {f"{a}-S-30-phospho", f"{a}-Y-40-phospho"}
+    # The shares behind the invented curves, on the sites whose kinases all have data (KNOWN_ISSUES.md, KO1).
+    true = {f"{a}-S-10-phospho": {1: 0.7, 2: 0.3}, f"{a}-T-20-phospho": {1: 0.4, 3: 0.6},
+            f"{b}-S-35-phospho": {1: 0.5, 2: 0.2, 3: 0.3}}
+    for site, shares in true.items():
+        for i, share in shares.items():
+            assert weights.loc[(site, k[i]), "Alpha"] == pytest.approx(share, abs=0.05), (site, i)

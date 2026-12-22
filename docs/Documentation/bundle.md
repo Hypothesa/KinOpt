@@ -67,6 +67,7 @@ zip).
 | `time` | object | `input_layout` (`named_times/1`), `time_unit`, `times` (as in input1), `times_min` |
 | `values` | object | `value_type`, `baseline`, `fitted_scale` (`linear_fc`), `series_without_baseline` |
 | `network_provenance` | object | `format`, `input_sha256` and `edges_sha256` (to compare with a study's network), `licences`, `sources` (per source: `score_kind`, version, licence, edges used and left out), `unmapped`, `edges_left_out` (count per reason), `score_used_as_weight` (`false`), `storage` (`copy` or `reference`), `manifest` |
+| `loss` | object | The fitted loss: `type`, `version` (2, or 1 for the scale of 0.10.0 and 0.11.0), `formula`, `comparable`, and `time_weights` for the weighted loss. Objective values are comparable only with the same type and version. A 1.0 bundle has no `loss`: its version is 1 |
 | `kinase_data` | object | [Kinases without data](inputs.md#kinases-without-data): `fallback` (`drop`, `error` or `drop_sites`), `has_data` (the rule), `kinases_with_data` (`kinase`, `gene`, `data`: `protein`, `phosphosites` or `both`), `kinases_without_data` (`kinase`, `gene`, `lost_sites`), `dropped_edges` (`source_id`, `target_id`), `conditional_sites` (`site_id`, `lost_kinases`, `remaining_kinases`), `sites_without_kinase` and `sites_dropped` (not fitted), `conditional_weights` (what the flag `conditional` on α means) |
 | `weight_signs` | object | what the sign of α and β means; negative β are kept |
 | `starts` | object | where every start is: `table`, `params`, `summary`, and the parameter `order` |
@@ -79,7 +80,7 @@ zip).
 
 1.1 adds to 1.0: canonical ids (`site_id`, `kinase_id`, `node_id`) and gene symbols (`gene`, `kinase_gene`, display only)
 in the tables, the flag `conditional` on α, the tables `excluded_edges` and `dropped_kinase_edges`, `provenance/General/` and `provenance/network/`, and the manifest fields
-`identifiers`, `time`, `values`, `network_provenance`, `kinase_data`, `weight_signs`, `starts`, `alpha_prior` and `licences`. With the opt-in
+`identifiers`, `time`, `values`, `network_provenance`, `loss`, `kinase_data`, `weight_signs`, `starts`, `alpha_prior` and `licences`. With the opt-in
 prior, `edge_weights` also has the nullable column `alpha_prior` (the prior mean). No table or column of 1.0 was removed. **The values of the key columns changed**: `protein` and `kinase` hold UniProt accessions
 (they held whatever input1 named, usually gene symbols), so show `gene` and `kinase_gene` to people.
 
@@ -198,10 +199,10 @@ One row per start of the multistart.
 |---|---|---|---|---|
 | `start` | int64 | no |  |  |
 | `seed` | int64 | no |  |  |
-| `objective` | float64 | yes |  |  |
+| `objective` | float64 | yes |  | only comparable with the same loss (manifest loss) |
 | `success` | bool | no |  | the solver converged |
 | `residual` | float64 | yes |  | largest \|Σα−1\|, \|Σβ−1\| or bound violation |
-| `kkt_stationarity` | float64 | yes |  | relative KKT stationarity residual (SLSQP's multipliers) |
+| `kkt_stationarity` | float64 | yes |  | relative KKT stationarity residual (SLSQP's multipliers, or estimated ones if only those pass), on the scale of loss version 2 |
 | `kkt_passed` | bool | no |  | the KKT conditions pass (default tolerances) |
 | `accepted` | bool | no |  | success, residual <= 1e-10 and kkt_passed |
 | `selected` | bool | no |  | the start written to the workbook |

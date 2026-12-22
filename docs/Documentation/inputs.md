@@ -169,7 +169,8 @@ $$
 $$
 
 with $\lambda$ the strength and *N* the number of fitted sites. The sum runs over the sites where every kinase has a
-probability; other sites have no prior. The strength has no default.
+probability; other sites have no prior. The strength has no default. It is relative to the loss, so
+a strength chosen for one `loss_type` or `loss_version` does not carry over to another.
 
 - Only **calibrated probabilities** are accepted (`ptmlink score --calibration`). A percentile is a rank, not a
   probability, and is refused. ptmlink publishes no calibration; the prior has only been tested on invented data.

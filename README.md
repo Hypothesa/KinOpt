@@ -72,7 +72,7 @@ Settings are in `config.toml` (see the [configuration reference](https://bibymat
 | `method` | `scipy-slsqp` (hard constraints). The JAXopt methods (`projected-gradient`, `lbfgsb`, …) are approximate options with penalty-enforced constraints |
 | `n_starts`, `jitter_scale` | 64, 0.10 |
 | `start_seed` | 20260115 |
-| `loss_type` | `weighted` |
+| `loss_type` | `weighted` (runs of 0.10.0 and 0.11.0 with it should be refitted: [known issue KO1](KNOWN_ISSUES.md)) |
 | β bounds | −4, 4 |
 
 A default run takes about 20 minutes on a machine with enough cores (one start takes several minutes).

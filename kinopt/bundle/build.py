@@ -105,6 +105,8 @@ def build_tables(results_dir) -> tuple[dict, dict]:
                          "provenance; write its bundle with that version (contract 1.0)")
     if "kinase_data" not in run_config:
         raise ValueError(f"{results_dir} has no record of its kinases without data; run the fit again")
+    if "loss" not in run_config:
+        raise ValueError(f"{results_dir} has no record of its loss version; run the fit again")
     cfg = run_config["config"]
     genes = run_config.get("genes") or {}
     workbook = _find(results_dir, cfg.get("out_file", "kinopt_results.xlsx"))
@@ -373,6 +375,9 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
     if prior is not None and prior["licences"].get("no_redistribution"):
         warnings.append({"code": "no_redistribution", "message": "the prior on alpha is derived from data that may not be "
                          "redistributed, and edge_weights lists its means: do not share this bundle"})
+    if rc["loss"]["version"] == 1:
+        warnings.append({"code": "loss_version_1", "message": "fitted with loss_version = 1, only to reproduce an old run; "
+                         "with the weighted loss it can stop far from the best fit (KNOWN_ISSUES.md, KO1)"})
     data = rc["kinase_data"]
     if data["kinases_without_data"]:
         warnings.append({"code": "kinases_without_data", "message":
@@ -459,6 +464,7 @@ def make_bundle(results_dir, out_dir=None, zip=False, max_input_bytes=DEFAULT_MA
         "values": rc["values"],
         "network_provenance": {**network, "storage": "copy" if copied.get("network_edges") else "reference",
                                "manifest": next((i.get("path") for i in inputs if i["name"] == "network_manifest"), None)},
+        "loss": rc["loss"],
         "kinase_data": data,
         "weight_signs": rc["weight_signs"],
         "alpha_prior": None if prior is None else {k: v for k, v in prior.items() if k != "means"},

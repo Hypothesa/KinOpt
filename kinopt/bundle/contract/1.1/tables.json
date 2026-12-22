@@ -213,7 +213,8 @@
         {
           "name": "objective",
           "dtype": "float64",
-          "nullable": true
+          "nullable": true,
+          "description": "only comparable with the same loss (manifest loss)"
         },
         {
           "name": "success",
@@ -231,7 +232,7 @@
           "name": "kkt_stationarity",
           "dtype": "float64",
           "nullable": true,
-          "description": "relative KKT stationarity residual (SLSQP's multipliers)"
+          "description": "relative KKT stationarity residual (SLSQP's multipliers, or estimated ones if only those pass), on the scale of loss version 2"
         },
         {
           "name": "kkt_passed",

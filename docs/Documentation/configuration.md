@@ -38,6 +38,7 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 | `time_points` | — | Optional check: the times (minutes) input1 must have. The times come from input1's headers; there is no default grid |
 | `lower_bound`, `upper_bound` | -4.0, 4.0 | Bounds of β (α is always between 0 and 1) |
 | `loss_type` | `weighted` | `base`, `weighted`, `softl1`, `cauchy` or `arctan` (see [Metrics](metrics.md)) |
+| `loss_version` | 2 | Scale of the `weighted` loss. 1 only reproduces runs of 0.10.0 and 0.11.0 (see [Metrics](metrics.md#optimization-losses-loss_type)) |
 | `kinase_data_fallback` | `drop` | A kinase without any input1 series: `drop` (only that kinase; the site's other weights are flagged as conditional), `error` (the run stops) or `drop_sites` (its sites are dropped). See [Kinases without data](inputs.md#kinases-without-data) |
 | `estimate_missing_kinases` | — | Deprecated: `true` is `kinase_data_fallback = "error"`, `false` is `"drop_sites"` |
 | `scaling_method` | `none` | `none`, `min_max`, `log`, `temporal`, `segmented`, `slope` or `cumulative` |
@@ -65,7 +66,8 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 
 The approximate methods add a quadratic penalty (weight 1e4) for the sum-to-one constraints, so the sums are met only
 approximately (residuals of order 1e-6 have been observed) and the runs may stop at the iteration cap (200000) without
-converging. Use them for exploration, not for results.
+converging. Use them for exploration, not for results. With the `weighted` loss the penalty is raised (up to 1e8) until the sums hold.
+`projected-gradient` rarely converges fully with it; `lbfgsb` and `unconstrained` come close to `scipy-slsqp`, but need many iterations.
 
 ### Multistart
 
@@ -88,6 +90,7 @@ directory (in a clone, the repository's). `kinopt run` takes the same settings w
 | `--config PATH` | The config.toml to use (new in 0.11.0) |
 | `--lower_bound`, `--upper_bound` | Bounds of β |
 | `--loss_type` | Loss function |
+| `--loss_version` | 2, or 1 to reproduce a run of 0.10.0 or 0.11.0 |
 | `--kinase_data_fallback` | `drop`, `error` or `drop_sites` |
 | `--estimate_missing_kinases yes/no` | Deprecated: `yes` is `error`, `no` is `drop_sites` |
 | `--scaling_method`, `--split_point`, `--segment_points` | Scaling of the time series |

@@ -125,6 +125,9 @@ def parse_args_namespace(argv=None):
         help="Loss function to use.",
     )
 
+    parser.add_argument("--loss_version", type=int, choices=[2, 1], default=int(_CFG.get("loss_version", 2)),
+                        help="Scaling of the weighted loss; 1 only reproduces runs of KinOpt 0.10.0 and 0.11.0.")
+
     parser.add_argument(
         "--kinase_data_fallback",
         type=str,

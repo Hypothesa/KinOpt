@@ -92,6 +92,7 @@ check-release = "python tools/check_release.py"
 # Maintainer tools (tools/ is not in the sdist or wheel)
 build-contract = "python tools/build_contract.py"
 build-brand = "python tools/build_brand.py"
+compare-loss = "PYTHONPATH=. python tools/compare_loss_versions.py"
 # Package build for PyPI (sdist and wheel in dist/); run in the publish environment: pixi run -e publish build-package
 build-package = "python -m build"
 

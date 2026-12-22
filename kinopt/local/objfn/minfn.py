@@ -56,6 +56,47 @@ def alpha_prior_penalty(params, mean, strength, n_sites):
     return float(strength) * jnp.sum(diff * diff) / int(n_sites)
 
 
+#: Scaling of the ``weighted`` loss. 2 (default): divided by ``n * sum_t w_t * var_t``. 1 (KinOpt 0.10.0 and 0.11.0):
+#: divided by ``n * sum_t w_t``, kept only to reproduce old runs (KNOWN_ISSUES.md, KO1). Objective values of the two
+#: versions are not comparable. The other losses are the same in both versions.
+LOSS_VERSION = 2
+LOSS_VERSIONS = (1, 2)
+#: ``sum_t w_t * var_t`` at or below this value: the sites do not differ at any time (it is about the number of times
+#: at which they do).
+MIN_WEIGHTED_VARIANCE = 1e-12
+
+
+def loss_record(loss_type, loss_version=LOSS_VERSION):
+    """Return the record of the loss for run_config.json and the bundle: its type, version and formula."""
+    formula = {"base": "sum(d^2) / n", "softl1": "sum(2 (sqrt(1 + d^2 / 2) - 1)) / n", "cauchy": "sum(log(1 + d^2 / 2)) / n",
+               "arctan": "sum(arctan(d^2)) / n",
+               "weighted": "sum(w_t d^2) / (n sum_t w_t)" if int(loss_version) == 1 else
+                           "sum(w_t d^2) / (n sum_t w_t var_t)"}
+    out = {"type": loss_type, "version": int(loss_version), "formula": formula[loss_type],
+           "comparable": "objective values only with the same type and version"}
+    if loss_type == "weighted":
+        out["time_weights"] = "w_t = 1 / (var_t + 1e-8), var_t the variance over the sites at time t"
+    return out
+
+
+def weighted_loss_sums(P, time_weights):
+    """Return ``(sum_t w_t, sum_t w_t * var_t)`` as floats, with ``var_t`` the variance over the sites at time ``t``.
+
+    Args:
+        P (ndarray): Observed site series, shape (n_sites, n_time).
+        time_weights (array): The time weights ``w_t``.
+
+    Raises:
+        ValueError: All sites have the same value at every time, so the weighted loss is not defined.
+    """
+    w = np.asarray(time_weights, dtype=np.float64)
+    explained = float(np.sum(w * np.var(np.asarray(P, dtype=np.float64), axis=0)))
+    if not explained > MIN_WEIGHTED_VARIANCE:
+        raise ValueError("the weighted loss needs sites that differ: all fitted sites have the same value at every time "
+                         "point (or there is only one site). Use loss_type = \"base\"")
+    return float(np.sum(w)), explained
+
+
 def _as_int_array(x):
     """Return metadata/index arrays as host NumPy integers for Python indexing."""
     return np.asarray(x, dtype=np.int64)
@@ -65,7 +106,8 @@ def _objective(params, P_init, t_max, n,
                gene_alpha_starts, gene_kinase_counts, gene_kinase_idx,
                total_alpha, kinase_beta_starts, kinase_beta_counts,
                K_data, K_indices, K_indptr,
-               time_weights, loss_flag, prediction_transform=DEFAULT_PREDICTION_TRANSFORM):
+               time_weights, loss_flag, prediction_transform=DEFAULT_PREDICTION_TRANSFORM,
+               loss_version=LOSS_VERSION):
     """Compute the loss between observed and predicted site series.
 
     The prediction for site ``i`` is ``clip(sum_k alpha_ik * sum_j beta_kj * X_kj(t), 0)``, where
@@ -76,7 +118,8 @@ def _objective(params, P_init, t_max, n,
     Losses, with ``d = observed - predicted``:
 
     - 0 (base): ``sum(d**2) / n``
-    - 1 (weighted): ``sum(w_t * d**2) / (n_sites * sum(w_t))``
+    - 1 (weighted): ``sum(w_t * d**2) / (n_sites * sum(w_t * var_t))``, with ``var_t`` the variance over the sites
+      (``loss_version = 1``: divided by ``n_sites * sum(w_t)``)
     - 2 (softl1): ``sum(2 * (sqrt(1 + 0.5 * d**2) - 1)) / n``
     - 3 (cauchy): ``sum(log(1 + 0.5 * d**2)) / n``
     - 4 (arctan): ``sum(arctan(d**2)) / n``
@@ -169,8 +212,10 @@ def _objective(params, P_init, t_max, n,
 
     if loss_flag == 1:
         weighted = time_weights[:t_max][None, :] * diff * diff
-        # Normalizer: the time weights summed once per site row.
-        total_weight = jnp.sum(time_weights[:t_max]) * n_gene
+        if int(loss_version) == 1:  # until 0.11.0: the time weights summed once per site row
+            total_weight = jnp.sum(time_weights[:t_max]) * n_gene
+        else:  # what the weighted loss is for a prediction equal to the site mean at every time
+            total_weight = jnp.sum(time_weights[:t_max] * jnp.var(P_init[:, :t_max], axis=0)) * n_gene
         return jnp.sum(weighted) / total_weight
 
     if loss_flag == 2:
@@ -270,7 +315,7 @@ def _estimated_series(params, t_max, n, gene_alpha_starts, gene_kinase_counts, g
 def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kinase_counts,
                        gene_kinase_idx, total_alpha, kinase_beta_starts, kinase_beta_counts,
                        K_data, K_indices, K_indptr, time_weights, loss_type, prediction_transform=DEFAULT_PREDICTION_TRANSFORM,
-                       alpha_prior=None, alpha_prior_strength=0.0):
+                       alpha_prior=None, alpha_prior_strength=0.0, loss_version=LOSS_VERSION):
     """Evaluate the objective for a named loss type.
 
     Maps ``loss_type`` to the loss flag of ``_objective`` and uses the number of sites as divisor.
@@ -295,6 +340,7 @@ def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kina
         alpha_prior (ndarray | None): Prior mean per alpha value (NaN: no prior). None (default): no prior, the
             objective is the loss alone.
         alpha_prior_strength (float): Weight of the prior's penalty (see ``alpha_prior_penalty``).
+        loss_version (int): Scaling of the ``weighted`` loss, 2 or 1 (see ``LOSS_VERSION``).
 
     Returns:
         jax.Array: Scalar JAX array with the loss value (plus the penalty, with a prior).
@@ -304,7 +350,7 @@ def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kina
     loss = _objective(params, P_init_dense, t_max, P_init_dense.shape[0],
                       gene_alpha_starts, gene_kinase_counts, gene_kinase_idx,
                       total_alpha, kinase_beta_starts, kinase_beta_counts,
-                      K_data, K_indices, K_indptr, time_weights, flag, prediction_transform)
+                      K_data, K_indices, K_indptr, time_weights, flag, prediction_transform, loss_version)
     if alpha_prior is None:
         return loss
     return loss + alpha_prior_penalty(params, alpha_prior, alpha_prior_strength, P_init_dense.shape[0])

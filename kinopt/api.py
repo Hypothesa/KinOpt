@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from kinopt import __version__
-from kinopt.local.objfn.minfn import PREDICTION_TRANSFORMS
+from kinopt.local.objfn.minfn import LOSS_VERSION, LOSS_VERSIONS, PREDICTION_TRANSFORMS, loss_record
 from kinopt.inputs import InputError, prepare_inputs, resolve_kinase_data_fallback, value_type_name
 from kinopt.local.utils.timecols import unit_factor
 from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
@@ -61,6 +61,8 @@ class RunConfig:
         start_seed (int): Seed of the starting values; start i of the multistart uses seed ``base_seed + i``.
         base_seed (int): First seed of the multistart.
         loss_type (str): ``base``, ``weighted``, ``softl1``, ``cauchy`` or ``arctan``.
+        loss_version (int): Scaling of the ``weighted`` loss: 2, or 1 only to reproduce a run of KinOpt 0.10.0 or 0.11.0
+            (it stops too early on fold changes; KNOWN_ISSUES.md, KO1).
         lower_bound (float): Lower bound of β.
         upper_bound (float): Upper bound of β.
         estimate_missing_kinases (bool | None): Deprecated name of ``kinase_data_fallback``: True is ``error``, False is
@@ -102,6 +104,7 @@ class RunConfig:
     start_seed: int = 20260115
     base_seed: int = BASE_SEED
     loss_type: str = "weighted"
+    loss_version: int = LOSS_VERSION
     lower_bound: float = -4.0
     upper_bound: float = 4.0
     estimate_missing_kinases: bool | None = None
@@ -131,6 +134,9 @@ class RunConfig:
         if self.prediction_transform not in PREDICTION_TRANSFORMS:
             raise ValueError(f"prediction_transform {self.prediction_transform!r} is not supported; choose from "
                              f"{', '.join(PREDICTION_TRANSFORMS)}")
+        if self.loss_version not in LOSS_VERSIONS:
+            raise ValueError(f"loss_version {self.loss_version!r} is not supported; choose from "
+                             f"{', '.join(map(str, LOSS_VERSIONS))}")
         if int(self.n_starts) < 1:
             raise ValueError("n_starts must be at least 1")
         # The default cannot be told from a given "drop" here; load_config and replace see which name was given.
@@ -630,13 +636,13 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     from kinopt.local.optcon import (build_K_data, build_P_initial, build_constraints, compute_time_weights,
                                      convert_to_sparse, init_parameters, precompute_mappings)
     from kinopt.inputs import read_alpha_prior, site_id
-    from kinopt.local.objfn.minfn import alpha_prior_penalty
+    from kinopt.local.objfn.minfn import alpha_prior_penalty, weighted_loss_sums
     from kinopt.local.optcon.construct import check_kinases
     from kinopt.local.utils.iodata import (copy_workbook_to_ode_data_dir, create_report, load_and_scale_data,
                                            organize_output_files)
     from kinopt.local.utils.params import compute_metrics, extract_parameters, prediction_check
     from kinopt.optimality.checks import post_optimization_results
-    from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics
+    from kinopt.optimality.kkt_diagnostics import constraint_matrix, kkt_diagnostics, kkt_verdict
 
     c = config
     out_dir = Path(c.results_dir)
@@ -678,6 +684,16 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                                              seed=c.start_seed)
     logger.info(f"Starting values seeded with start_seed={c.start_seed}")
     t_max, P_init_dense, time_weights = compute_time_weights(P_array, c.loss_type)
+    scale = 1.0  # from the loss as fitted to its version 2
+    if c.loss_type == "weighted":
+        try:
+            total, explained = weighted_loss_sums(P_init_dense, time_weights)
+        except ValueError as exc:
+            raise InputError(str(exc)) from None
+        scale = total / explained if c.loss_version == 1 else 1.0
+    if c.loss_version == 1:
+        logger.warning("loss_version = 1: the loss of KinOpt 0.10.0 and 0.11.0, only to reproduce an old run; it can stop "
+                       "far from the best fit (KNOWN_ISSUES.md, KO1)")
     constraints = build_constraints(c.method, gene_kinase_counts, unique_kinases, total_alpha, kinase_beta_counts,
                                     len(params_initial))
     prior = None
@@ -691,13 +707,14 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                       total_alpha=total_alpha, kinase_beta_starts=kinase_beta_starts,
                       kinase_beta_counts=kinase_beta_counts, K_data=K_data, K_indices=K_indices, K_indptr=K_indptr,
                       time_weights=time_weights, loss_type=c.loss_type,
-                      prediction_transform=c.prediction_transform, **prior_args)
+                      prediction_transform=c.prediction_transform, loss_version=c.loss_version, **prior_args)
 
     result, x, outcomes = multistart_run_optimization(
         obj_fun=obj_fun, params_initial=params_initial, opt_method=c.method, bounds=bounds,
         constraints=constraints, n_starts=c.n_starts, n_jobs=c.n_jobs, base_seed=c.base_seed,
         init_strategy=c.init_strategy, jitter_scale=c.jitter_scale, prefer_feasible=True, logger=logger,
-        progress=progress)
+        progress=progress, stiff=c.loss_type == "weighted" and c.loss_version == 2,
+        legacy_scale=scale if c.loss_version == 1 else None)
 
     export_outcomes_to_csv(outcomes, out_dir / "multistart_summary.csv")
     export_params_npz(outcomes, out_dir / "multistart_params.npz")
@@ -724,6 +741,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                    time_points=np.asarray(c.time_points), plots=c.plots, genes=genes,
                    conditional=prepared.conditional_sites,
                    summary_extra={"Prediction transform": c.prediction_transform, "Method": c.method,
+                                  "Loss version": c.loss_version,
                                   "Sites with a negative prediction": int(pred_check["negative"].sum()),
                                   **({} if prior is None else {"Alpha prior penalty (in the objective)": float(
                                       alpha_prior_penalty(x, prior.mean, prior.strength, len(P_initial)))})})
@@ -742,10 +760,10 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
     grad = np.asarray(jax.grad(obj_fun)(jax.numpy.asarray(x)))
     lower = np.array([lo for lo, _ in bounds], dtype=float)
     upper = np.array([hi for _, hi in bounds], dtype=float)
-    kkt = kkt_diagnostics(grad, x, A, b, lower, upper, solver_multipliers=getattr(result, "multipliers", None),
-                          eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
+    kkt = kkt_verdict(grad, x, A, b, lower, upper, getattr(result, "multipliers", None), scale,
+                      eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
     # Cross-check with multipliers estimated by least squares from the same gradient (run_config.json and log).
-    kkt_est = kkt_diagnostics(grad, x, A, b, lower, upper, solver_multipliers=None,
+    kkt_est = kkt_diagnostics(grad * scale, x, A, b, lower, upper, solver_multipliers=None,
                               eq_labels=eq_labels[:A.shape[0]], param_labels=param_labels)
     with pd.ExcelWriter(workbook, engine="openpyxl", mode="a") as writer:
         kkt.conditions.assign(source=kkt.source).to_excel(writer, sheet_name="KKT", index=False)
@@ -782,13 +800,14 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         **prepared.record,
         **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted(set(prepared.series["GeneID"])) if a in genes},
+        "loss": loss_record(c.loss_type, c.loss_version),
         "weight_signs": WEIGHT_SIGNS,
         "alpha_prior": None if prior is None else {**prior.record, "means": [None if m != m else m for m in prior.mean.tolist()]},
         "negative_predictions": {"sites": int(pred_check["negative"].sum()),
                                  "time_points": int(pred_check["negative_points"].sum())},
         "kkt": {"source": kkt.source, "passed": kkt.passed,
                 "conditions": kkt.conditions.to_dict(orient="records"),
-                "gradient_inf_norm": float(np.max(np.abs(grad))),
+                "gradient_inf_norm": float(np.max(np.abs(grad))) * scale,
                 "estimated_multipliers": {"source": kkt_est.source, "passed": kkt_est.passed,
                                           "conditions": kkt_est.conditions.to_dict(orient="records")}},
     }

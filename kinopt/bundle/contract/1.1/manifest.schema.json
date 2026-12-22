@@ -23,6 +23,7 @@
     "time",
     "values",
     "network_provenance",
+    "loss",
     "kinase_data",
     "weight_signs",
     "alpha_prior",
@@ -232,6 +233,44 @@
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "loss": {
+      "type": "object",
+      "required": [
+        "type",
+        "version",
+        "formula",
+        "comparable"
+      ],
+      "description": "the fitted loss; a bundle without it (schema 1.0) has version 1. Objective values are only comparable with the same type and version",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "base",
+            "weighted",
+            "softl1",
+            "cauchy",
+            "arctan"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "formula": {
+          "type": "string"
+        },
+        "comparable": {
+          "type": "string"
+        },
+        "time_weights": {
+          "type": "string"
         }
       }
     },

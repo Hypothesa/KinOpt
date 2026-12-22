@@ -16,7 +16,7 @@ _RUN_OPTIONS = {
     "--time-unit": ("time_unit", str), "--value-type": ("value_type", str), "--baseline": ("baseline", str),
     "--results-dir": ("results_dir", Path),
     "--method": ("method", str), "--n-starts": ("n_starts", int), "--jitter-scale": ("jitter_scale", float),
-    "--start-seed": ("start_seed", int), "--loss-type": ("loss_type", str),
+    "--start-seed": ("start_seed", int), "--loss-type": ("loss_type", str), "--loss-version": ("loss_version", int),
     "--lower-bound": ("lower_bound", float), "--upper-bound": ("upper_bound", float),
     "--prediction-transform": ("prediction_transform", str), "--n-jobs": ("n_jobs", int),
     "--alpha-prior": ("alpha_prior", Path), "--alpha-prior-strength": ("alpha_prior_strength", float),
@@ -63,7 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     from kinopt.local.utils.timecols import TIME_UNITS
     choices = {"--method": list(METHODS) + list(METHOD_ALIASES), "--prediction-transform": ["clip", "none", "softplus"],
                "--time-unit": list(TIME_UNITS), "--value-type": list(VALUE_TYPES),
-               "--loss-type": ["base", "weighted", "softl1", "cauchy", "arctan"]}
+               "--loss-type": ["base", "weighted", "softl1", "cauchy", "arctan"],
+               "--loss-version": [2, 1]}
     for opt, (field, typ) in _RUN_OPTIONS.items():
         p.add_argument(opt, type=typ, default=None, choices=choices.get(opt),
                        help=f"overrides `{field}` of config.toml")

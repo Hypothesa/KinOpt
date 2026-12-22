@@ -52,11 +52,11 @@ TABLES = {
                   "columns": [c("entity", S, description="protein"), c("site", S, True, description="phosphosite"),
                               c("time", F, unit="min"), c("value", F, True)]},
     "multistart": {"core": True, "description": "One row per start of the multistart.",
-                   "columns": [c("start", I), c("seed", I), c("objective", F, True),
+                   "columns": [c("start", I), c("seed", I), c("objective", F, True, description="only comparable with the same loss (manifest loss)"),
                                c("success", B, description="the solver converged"),
                                c("residual", F, True, description="largest |Σα−1|, |Σβ−1| or bound violation"),
-                               c("kkt_stationarity", F, True, description="relative KKT stationarity residual "
-                                                                           "(SLSQP's multipliers)"),
+                               c("kkt_stationarity", F, True, description="relative KKT stationarity residual (SLSQP's "
+                                 "multipliers, or estimated ones if only those pass), on the scale of loss version 2"),
                                c("kkt_passed", B, description="the KKT conditions pass (default tolerances)"),
                                c("accepted", B, description="success, residual <= 1e-10 and kkt_passed"),
                                c("selected", B, description="the start written to the workbook")]},
@@ -245,6 +245,12 @@ ECOSYSTEM = {
         "licences": LICENCES, "sources": {"type": "object"}, "edges_used": COUNTS,
         "edges_left_out": {"type": "object"}, "score_used_as_weight": {"type": "boolean", "const": False},
         "storage": {"type": "string", "enum": ["copy", "reference"]}, "manifest": {"type": ["string", "null"]}}},
+    "loss": {"type": "object", "required": ["type", "version", "formula", "comparable"], "description":
+             "the fitted loss; a bundle without it (schema 1.0) has version 1. Objective values are only comparable with the "
+             "same type and version", "properties": {
+        "type": {"type": "string", "enum": ["base", "weighted", "softl1", "cauchy", "arctan"]},
+        "version": {"type": "integer", "enum": [1, 2]}, "formula": {"type": "string"}, "comparable": {"type": "string"},
+        "time_weights": {"type": "string"}}},
     "kinase_data": {"type": "object", "required": [
         "fallback", "has_data", "kinases_with_data", "kinases_without_data", "dropped_edges", "conditional_sites", "sites_without_kinase",
         "sites_dropped", "conditional_weights"], "properties": {

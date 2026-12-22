@@ -13,10 +13,17 @@ points $t$ (`kinopt/local/objfn/minfn.py`):
 | `loss_type` | Objective |
 |---|---|
 | `base` | $\frac{1}{n} \sum_{i,t} d_{it}^2$ |
-| `weighted` (default) | $\sum_{i,t} w_t\, d_{it}^2 \,/\, \big(n \sum_t w_t\big)$ with $w_t = 1 / (\operatorname{Var}_i P_{it} + 10^{-8})$ |
+| `weighted` (default) | $\sum_{i,t} w_t\, d_{it}^2 \,/\, \big(n \sum_t w_t V_t\big)$ with $V_t = \operatorname{Var}_i P_{it}$ and $w_t = 1 / (V_t + 10^{-8})$ |
 | `softl1` | $\frac{1}{n} \sum_{i,t} 2\big(\sqrt{1 + d_{it}^2/2} - 1\big)$ |
 | `cauchy` | $\frac{1}{n} \sum_{i,t} \log\big(1 + d_{it}^2/2\big)$ |
 | `arctan` | $\frac{1}{n} \sum_{i,t} \arctan\big(d_{it}^2\big)$ |
+
+The `weighted` loss is about 1 when the prediction equals the mean of the sites at every time, whatever the data. It needs sites that
+differ: with one site, or sites that are always equal, the run stops.
+
+This is `loss_version = 2`. Until 0.11.0 the divisor was $n \sum_t w_t$ (`loss_version = 1`), which let the solver stop far from the best
+fit when all sites are equal at a time point ([known issue KO1](https://github.com/bibymaths/KinOpt/blob/main/KNOWN_ISSUES.md)). Objective values of the two versions are not comparable. Version 1
+is kept only to reproduce old runs, and its convergence and KKT checks are made on the scale of version 2.
 
 An unknown `loss_type` is rejected on the command line; in code it falls back to `base`.
 

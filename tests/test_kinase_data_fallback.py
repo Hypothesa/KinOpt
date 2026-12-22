@@ -106,7 +106,10 @@ def test_error_stops_and_drop_sites_drops_whole_sites(tmp_path):
     assert "kinase without series" in set(api.validate_study(study).errors["check"])
     with pytest.raises(InputError, match=AK):
         api.run_study(study, **FAST)
-    result = api.run_study(study, kinase_data_fallback="drop_sites", **FAST)
+    # One site is left: the weighted loss needs sites that differ.
+    with pytest.raises(InputError, match="needs sites that differ"):
+        api.run_study(study, kinase_data_fallback="drop_sites", **FAST)
+    result = api.run_study(study, kinase_data_fallback="drop_sites", loss_type="base", **FAST)
     a = api.read_results(result.results_dir).sheets["Alpha Values"]
     assert set(a["Gene"]) == {ACCESSIONS["SUB2"]} and not a["Conditional"].any()
     data = bundle_manifest(result.bundle)["kinase_data"]

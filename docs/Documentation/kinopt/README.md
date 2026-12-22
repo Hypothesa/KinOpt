@@ -88,7 +88,7 @@ than `ftol = 1e-12` (`SLSQP_FTOL`). Each start is then checked:
 - **converged**: SLSQP reports success;
 - **feasible**: every residual of Σα = 1 and Σβ = 1 and every bound violation is at most 1e-10;
 - **KKT**: the first-order optimality conditions hold (`kinopt.optimality.kkt_diagnostics`, with SLSQP's own
-  multipliers): stationarity at most 1e-5, primal and dual feasibility at most 1e-10, complementary slackness at
+  multipliers, or with estimated ones if only those satisfy the conditions): stationarity at most 1e-5, primal and dual feasibility at most 1e-10, complementary slackness at
   most 1e-8.
 
 A start that passes all three is *accepted*; the selected start is the accepted start with the lowest objective
