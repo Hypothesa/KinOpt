@@ -10,7 +10,7 @@ authors:
 repository-code: "https://github.com/bibymaths/KinOpt"
 url: "https://bibymaths.github.io/KinOpt"
 license: BSD-3-Clause
-version: "0.12.1"
+version: "0.13.0"
 doi: "10.5281/zenodo.24676890"
 identifiers:
   - type: doi

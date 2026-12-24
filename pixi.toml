@@ -1,6 +1,6 @@
 [workspace]
 name = "kinopt"
-version = "0.12.1"
+version = "0.13.0"
 description = "KinOpt: Optimization-based estimation of cumulative kinase effects on substrate phosphorylation, including the effects of kinase autophosphorylation on its own activity."
 authors = ["Abhinav Mishra <mishraabhinav36@gmail.com>"]
 channels = ["conda-forge", "bioconda"]

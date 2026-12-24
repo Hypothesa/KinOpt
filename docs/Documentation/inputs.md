@@ -14,7 +14,7 @@ kinopt run my_study
 | In the folder | What KinOpt takes from it |
 |---|---|
 | `config.toml` | the `[study]` table: names of the other files and `[study.sources]`. The rest is PhosKinTime's and is not used |
-| `mechanism.toml` | which sheet feeds the `protein` and `phospho` layers (`[[observables]]` `sheet`, `where`), and the [declared drive](#declared-drive) of kinases without data; without the file, the sheets of these names |
+| `mechanism.toml` | which sheet or [ptmcurve bundle](#a-layer-from-a-ptmcurve-bundle) feeds the `protein` and `phospho` layers (`[[observables]]` `sheet` or `bundle`, `where`), and the [declared drive](#declared-drive) of kinases without data; without the file, the sheets of these names |
 | `data.xlsx` | those two sheets, and the `meta` sheet with their `time_unit`, `value_type` and `baseline` |
 | `ids.csv` | the ids written by `phoskintime study map` |
 | `network/` | the ptmweave network |
@@ -29,10 +29,32 @@ kinopt run my_study
 - **Conditions:** a study with several needs `--condition NAME`.
 - **Ids:** a row's `ptm_id`, else its id in `ids.csv`, else a UniProt accession in `protein`. Unresolved rows are listed and
   not fitted.
-- **Not supported:** a layer from a ptmcurve bundle, a study without a network, and several `state`s of one entity.
+- **Not supported:** a study without a network, and several `state`s of one entity.
 - **A network by reference** must have been built in the folder. KinOpt shows the build command and never runs it, and its
   bundle does not copy such a network.
 - **Stale ids:** if the sheets changed after `phoskintime study map`, the run stops and asks you to run it again.
+
+### A layer from a ptmcurve bundle
+
+`bundle = "ptmcurve/phospho"` instead of `sheet` in a layer's `[[observables]]` reads that ptmcurve bundle folder. KinOpt
+follows PhosKinTime 0.7.2's rules (`read_ptmcurve` in `phoskintime/study/sources.py`), and checks against PhosKinTime's own
+bundle fixtures agree with it to rounding error:
+
+- **Raw data only.** The rows of `observations.csv` with `used = true`. The smooth curves (`curves.csv`) and
+  `series.csv` are never read; `sigma` and `noise_sd` are not used.
+- **Formats** 2 and 3 (ptmcurve 0.4.0 to 0.5.x).
+- **Ids:** format 3 gives each row's `ptm_id` (a protein layer: `protein`). Format 2 needs `ids.csv` in the bundle folder
+  (`ptmweave map --key site_id`), or canonical ids as `site_id`. Rows without an id are left out and listed in the run's
+  record (`site_ids_without_id`).
+- **Units and values** come from `metadata.json` (`dataset.time_unit`, `dataset.value_type`). `[study.sources."<bundle>"]`
+  may declare them too, and must agree.
+- **Reference time** of intensities: `ref_time` in `contrasts.csv`, else `statistics.ref_time` in `metadata.json` (null:
+  each series' first time).
+- A technical replicate becomes the replicate `<replicate>.<tech_replicate>`. Replicates are then averaged as for a sheet.
+- A layer has one source, so a sheet named as the layer refuses the bundle. Without sheet layers, the study needs no
+  `data.xlsx`.
+- **Not supported:** different reference times for different series (PhosKinTime allows them). One KinOpt fit has one
+  reference time, so the run stops.
 
 ### Fit settings
 
@@ -244,9 +266,6 @@ a strength chosen for one `loss_type` or `loss_version` does not carry over to a
 
 ## Open issues
 
-- **ptmcurve bundles.** A study layer from a ptmcurve bundle is refused. To support it, KinOpt would read the rows of
-  `observations.csv` with `used = true` and form fold changes at the bundle's reference time, as PhosKinTime does
-  (`phoskintime/study/sources.py`).
 - **Study folders in the app.** `kinopt-app` takes separate files. It should also accept a zipped study folder, as TFOpt's
   app does.
 

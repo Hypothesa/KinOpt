@@ -27,3 +27,11 @@ def _read_version() -> str:
 
 
 __version__ = _read_version()
+
+
+def __getattr__(name):
+    # `kinopt.KinOpt` is imported on first use, so `import kinopt` stays as light as before.
+    if name == "KinOpt":
+        from kinopt.facade import KinOpt
+        return KinOpt
+    raise AttributeError(f"module 'kinopt' has no attribute {name!r}")

@@ -258,7 +258,8 @@ def test_sheets_named_as_the_layers_need_no_mechanism(tmp_path):
     assert len(read_study(root).input1) == 6
     with pytest.raises(InputError, match="no phospho sheet"):
         read_study(write_study(tmp_path / "b", mechanism=None))
-    with pytest.raises(InputError, match="ptmcurve bundle"):
+    # a layer may come from a ptmcurve bundle (tests/test_study_ptmcurve_bundle.py); this one names none that exists
+    with pytest.raises(InputError, match=r"bundle = 'ptmcurve/x': .* not found"):
         read_study(write_study(tmp_path / "c", mechanism=MECHANISM.replace('sheet = "ptm"', 'bundle = "ptmcurve/x"')))
 
 

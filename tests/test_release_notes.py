@@ -49,3 +49,9 @@ def test_v0_12_1_notes_say_which_results_change():
         assert needle in changed, needle
     for needle in ("beta_status", "baseline_share", "schema 1.2"):
         assert needle in sections["New"], needle
+
+
+def test_v0_13_0_notes_name_the_python_api_and_bundle_layers():
+    text = (NOTES.parent / "v0.13.0.md").read_text()
+    for needle in ("kinopt.KinOpt", "ptmcurve", "raw", "same numbers as 0.12.1", "Known limitations"):
+        assert needle in text, needle

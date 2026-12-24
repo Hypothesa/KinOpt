@@ -21,6 +21,7 @@ nav = [
   { "Home" = "index.md" },
   { "Command line" = "Documentation/cli.md" },
   { "Inputs" = "Documentation/inputs.md" },
+  { "Use it from Python" = "Documentation/python.md" },
   { "The KinOpt app" = "Documentation/app.md" },
   { "Run bundle" = "Documentation/bundle.md" },
   { "Tutorials" = [
