@@ -17,8 +17,8 @@ covers the Python modules in this repository:
 KinOpt was split out of [PhosKinTime](https://github.com/bibymaths/phoskintime) (PhosKinTime v0.4.0:
 [doi:10.5281/zenodo.15351017](https://doi.org/10.5281/zenodo.15351017)).
 
-Cite KinOpt as [doi:10.5281/zenodo.24676890](https://doi.org/10.5281/zenodo.24676890) (all versions); release 0.12.1
-is [doi:10.5281/zenodo.25545500](https://doi.org/10.5281/zenodo.25545500).
+Cite KinOpt as [doi:10.5281/zenodo.24676890](https://doi.org/10.5281/zenodo.24676890) (all versions); release 0.13.0
+is [doi:10.5281/zenodo.25586485](https://doi.org/10.5281/zenodo.25586485).
 
 ---
 
