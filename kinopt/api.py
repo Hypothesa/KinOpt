@@ -786,6 +786,8 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         on = {k: v for k, v in penalties.record().items() if isinstance(v, dict)}
         logger.info("Penalties: " + "; ".join(f"{k} strength {v['strength']:g}" for k, v in on.items())
                     + f"; scale {penalties.scale:.6g}")
+        if penalties.beta_strength is not None and not penalties.n_kinases:
+            logger.warning("beta_uniform_strength has no effect: no kinase has several series (with one series β is 1)")
     obj_fun = partial(objective_wrapper, P_init_dense=P_init_dense, t_max=t_max, gene_alpha_starts=gene_alpha_starts,
                       gene_kinase_counts=gene_kinase_counts, gene_kinase_idx=gene_kinase_idx,
                       total_alpha=total_alpha, kinase_beta_starts=kinase_beta_starts,
@@ -908,7 +910,8 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted({*prepared.series["GeneID"], *prepared.dropped_edges["kinase"]}) if a in genes},
         "loss": {**loss_record(c.loss_type, c.loss_version),
-                 **({} if penalties is None else {"penalties": penalties.record()})},
+                 **({} if penalties is None else {"penalties": penalties.record(), "comparable": "objective values only "
+                                                  "with the same type, version and penalties"})},
         "baseline_share": {"fitted": False} if baseline is None else {
             "fitted": True, "meaning": BASELINE_MEANING, "high_above": HIGH_BASELINE,
             "high_sites": [site_id(g, p) for g, p in high_sites]},

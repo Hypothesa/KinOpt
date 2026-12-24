@@ -17,9 +17,10 @@ from kinopt.local.objfn.penalties import build_penalties, penalty_scale
 from tests.test_incomplete_kinase_data import CURVES, FIT, SHARES, TIMES, WOBBLE, sheets, study
 from tests.test_study_folder import MECHANISM, write_study
 
-# Three sites: one kinase, two kinases, three kinases. Kinase 0 has one series, kinase 1 two, kinase 2 three.
+# Three sites: one kinase, two kinases, three kinases (alpha 0..5). Kinase 0 has two series (beta 6, 7), kinase 1 one
+# (beta 8), kinase 2 three (beta 9..11): the beta layout differs from the alpha layout, so a mix-up shows.
 COUNTS = dict(gene_alpha_starts=np.array([0, 1, 3]), gene_kinase_counts=np.array([1, 2, 3]),
-              kinase_beta_starts=np.array([0, 1, 3]), kinase_beta_counts=np.array([1, 2, 3]), total_alpha=6)
+              kinase_beta_starts=np.array([0, 2, 3]), kinase_beta_counts=np.array([2, 1, 3]), total_alpha=6)
 P = np.array([[1.0, 1.4, 1.2, 0.9], [1.0, 0.7, 1.5, 2.0], [1.0, 1.1, 0.6, 1.3]])
 MINUTES = np.array([0.0, 30.0, 240.0, 1440.0])
 CONFIG = api.RunConfig(input1="in.csv", network="net", ids="ids.csv", results_dir="out", time_unit="min",
@@ -36,7 +37,7 @@ def params(alpha, beta):
     return np.concatenate([alpha, beta]).astype(float)
 
 
-UNIFORM = params([1, 0.5, 0.5, 1 / 3, 1 / 3, 1 / 3], [1, 0.5, 0.5, 1 / 3, 1 / 3, 1 / 3])
+UNIFORM = params([1, 0.5, 0.5, 1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 1, 1 / 3, 1 / 3, 1 / 3])
 
 
 def test_all_off_is_no_penalty():
@@ -70,12 +71,30 @@ def test_a_prior_value_wins_over_the_uniform_target():
 def test_the_beta_term_covers_only_kinases_with_several_series():
     pen = build(beta_uniform_strength=1.0)
     x = UNIFORM.copy()
-    x[6] = 5.0  # kinase 0 has one series: its beta is fixed by the constraint, no penalty
+    x[8] = 5.0  # kinase 1 has one series: its beta is fixed by the constraint, no penalty
     assert float(pen.total(x)) == 0.0
     x = UNIFORM.copy()
-    x[7:9] = [0.9, 0.1]
+    x[6:8] = [0.9, 0.1]
     assert float(pen.total(x)) == pytest.approx(2 * 0.4 ** 2 / 2)  # mean over the two kinases with several series
     assert pen.record()["beta_uniform"]["kinases"] == 2
+
+
+def test_without_a_kinase_of_several_series_the_beta_term_is_zero_and_shown():
+    counts = {**COUNTS, "kinase_beta_starts": np.array([0, 1, 2]), "kinase_beta_counts": np.array([1, 1, 1])}
+    pen = build_penalties(None, 1.0, None, P=P, time_points=MINUTES, loss_type="weighted", **counts)
+    assert pen.record()["beta_uniform"]["kinases"] == 0
+    assert {k: float(v) for k, v in pen.terms(np.ones(9)).items()} == {"beta_uniform": 0.0}
+
+
+def test_the_derivative_term_by_hand():
+    """Times 0, 1, 3 (fractions 0, 1/3, 1): site 1 [1, 2, 2] has slopes 3, 0; site 2 [1, 1, 3] has 0, 3. Both slope
+    variances are 2.25. Predicting site 1 flat misses its slopes by 3 and 0: mean square 9/4 over the four slopes."""
+    data = np.array([[1.0, 2.0, 2.0], [1.0, 1.0, 3.0]])
+    pred = np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 3.0]])
+    pen = build_penalties(None, None, 2.0, P=data, time_points=np.array([0.0, 1.0, 3.0]), loss_type="weighted",
+                          **COUNTS)
+    assert pen.record()["derivative"]["slope_variance"] == pytest.approx(2.25)
+    assert float(pen.total(np.zeros(12), pred)) == pytest.approx(2.0 * (9 / 4) / 2.25)
 
 
 def test_the_derivative_term_is_zero_for_a_perfect_prediction():
@@ -97,7 +116,7 @@ def test_the_penalties_scale_with_the_data_as_the_loss_does(loss):
     """Changes 0.1 times as large: the penalties change by 0.01 with the base loss, not at all with the weighted."""
     pred = P * 0.9 + 0.1
     x = UNIFORM.copy()
-    x[1:3], x[7:9] = [0.8, 0.2], [0.9, 0.1]
+    x[1:3], x[6:8] = [0.8, 0.2], [0.9, 0.1]
     on = dict(alpha_uniform_strength=1.0, beta_uniform_strength=1.0, derivative_strength=1.0, loss_type=loss)
     big = build(**on).total(x, pred)
     small = build(data=1 + 0.1 * (P - 1), **on).total(x, 1 + 0.1 * (pred - 1))

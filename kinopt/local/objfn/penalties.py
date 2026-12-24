@@ -11,8 +11,10 @@ alone, as before. Terms, with ``s`` the scale of ``penalty_scale``:
   time points with time as a fraction of the time span (so λ_d has no unit), and ``v`` the mean over the sites of the
   variance of their observed slopes.
 
-Every term changes with the size of the changes in the data as the loss does, so the same strength gives the same
-weights whatever that size is.
+With the ``base`` loss and the ``weighted`` loss (version 2) every term changes with the size of the changes in the
+data as the loss does, so the same strength gives the same weights whatever that size is. ``softl1``, ``cauchy`` and
+``arctan`` follow the squared error only while the residuals are small. The prior on α (``alpha_prior_penalty``) is
+not scaled, as before.
 """
 import math
 from dataclasses import dataclass, field
@@ -80,9 +82,9 @@ class Penalties:
         if self.alpha_strength is not None:
             d = x[self.alpha_idx] - jnp.asarray(self.alpha_target)
             out["alpha_uniform"] = self.alpha_strength * self.scale * jnp.sum(d * d) / self.n_sites
-        if self.beta_strength is not None and self.n_kinases:
+        if self.beta_strength is not None:  # 0 if no kinase has several series (the fit warns)
             d = x[self.beta_idx] - jnp.asarray(self.beta_target)
-            out["beta_uniform"] = self.beta_strength * self.scale * jnp.sum(d * d) / self.n_kinases
+            out["beta_uniform"] = self.beta_strength * self.scale * jnp.sum(d * d) / max(self.n_kinases, 1)
         if self.derivative_strength is not None:
             pred = jnp.asarray(pred, dtype=jnp.float64)
             slopes = (pred[:, 1:] - pred[:, :-1]) / jnp.asarray(self.dtau)[None, :]

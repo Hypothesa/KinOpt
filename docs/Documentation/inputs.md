@@ -280,13 +280,17 @@ on changes every site or kinase it covers, also those with complete data.
 - *N* is the number of fitted sites, $\lvert N(i)\rvert$ the number of kinases of site *i* and $\lvert S(k)\rvert$ the number
   of series of kinase *k*.
 - **Scale *s*.** 1 with the `weighted` loss, which is relative already; with the other losses, the mean over the sites of
-  the variance over time of their observed series (as in TFOpt 0.3.0). Every term then changes with the size of the changes
-  in the data as the loss does, and the same strength gives the same weights whatever that size.
+  the variance over time of their observed series (as in TFOpt 0.3.0). With the `base` loss and the `weighted` loss
+  (version 2) every term then changes with the size of the changes in the data as the loss does, and the same strength
+  gives the same weights whatever that size. `softl1`, `cauchy` and `arctan` follow the squared error only while the
+  residuals are small. The [prior on α](#optional-prior-on-alpha) is not scaled, so with both on their balance depends on
+  the size of the changes.
 - **Slopes.** Time is taken as a fraction of the time span, so $\lambda_d$ has no unit, and *v* is the mean over the sites of
   the variance of their observed slopes. Short intervals give steep slopes and weigh more, as in the PDFs. It needs at least
   three time points and sites whose slope changes.
 - `alpha_uniform_strength` cannot be combined with the [baseline share](#baseline-share): uniform α are shares without a
   baseline. The other two can.
+- `beta_uniform_strength` has no effect if no kinase has several series; the log warns and its Summary row is 0.
 - The strengths are in the configuration, and the scale, the strengths and the formulas in `loss.penalties` of
   `run_config.json` and of the bundle manifest. The Summary sheet gives each term's value at the fit. The reported objective
   includes them.

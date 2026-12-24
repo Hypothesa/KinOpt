@@ -33,7 +33,7 @@ def _same(new, old, name):
     for col in old.columns:
         a, b = new[col], old[col]
         if pd.api.types.is_numeric_dtype(b) and not pd.api.types.is_bool_dtype(b):
-            np.testing.assert_allclose(pd.to_numeric(a, errors="coerce").to_numpy(float), b.to_numpy(float),
+            np.testing.assert_allclose(pd.to_numeric(a, errors="raise").to_numpy(float), b.to_numpy(float),
                                        rtol=RTOL, atol=ATOL, equal_nan=True, err_msg=f"{name}.{col}")
         else:
             assert a.astype(str).where(a.notna(), "").tolist() == b.astype(str).where(b.notna(), "").tolist(), \
