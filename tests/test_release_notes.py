@@ -55,3 +55,9 @@ def test_v0_13_0_notes_name_the_python_api_and_bundle_layers():
     text = (NOTES.parent / "v0.13.0.md").read_text()
     for needle in ("kinopt.KinOpt", "ptmcurve", "raw", "same numbers as 0.12.1", "Known limitations"):
         assert needle in text, needle
+
+
+def test_v0_14_0_notes_name_the_pyarrow_bound():
+    text = (NOTES.parent / "v0.14.0.md").read_text()
+    for needle in ("pyarrow `>=24.0.0,<27`", "issue #30", "same numbers as 0.13.0", "Known limitations"):
+        assert needle in text, needle
