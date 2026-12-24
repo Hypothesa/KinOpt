@@ -14,6 +14,8 @@ const LABELS = {
   init_strategy: 'Multistart starting points', plots: 'Plots', fit_analysis: 'Fit analysis',
   report: 'HTML report and folders', loss_version: 'Loss version', control_protein: 'Protein of the control graph',
   baseline_share: 'Baseline share per site',
+  alpha_uniform_strength: 'Penalty towards uniform α', beta_uniform_strength: 'Penalty towards uniform β',
+  derivative_strength: 'Penalty on slopes over time',
 };
 const HELP = {
   value_type: 'KinOpt fits linear fold changes; log2 values are converted, intensities divided by their baseline',
@@ -24,6 +26,9 @@ const HELP = {
   loss_version: '2; 1 only reproduces runs of 0.10.0 and 0.11.0',
   control_protein: 'optional: accession or gene symbol of a protein with a fitted site, for the table control_dag',
   baseline_share: 'also fit the part of each site that does not change; needs scaling none',
+  alpha_uniform_strength: 'optional strength above 0; empty: off. Pulls α towards 1/(kinases of the site); not with the baseline share',
+  beta_uniform_strength: 'optional strength above 0; empty: off. Pulls β towards 1/(series of the kinase), for kinases with several series',
+  derivative_strength: 'optional strength above 0; empty: off. Fits the slopes between successive times too',
 };
 const TABLES = [
   ['metrics', 'Objective and metrics'], ['convergence', 'Convergence'], ['multistart', 'Starts'],
@@ -203,6 +208,7 @@ async function validate() {
 // ---------------------------------------------------------------------------------------- configuration
 
 const LISTS = new Set(['time_points', 'segment_points']);
+const OPTIONAL_NUMBERS = new Set(['alpha_uniform_strength', 'beta_uniform_strength', 'derivative_strength']);
 
 function field(name) {
   const d = state.defaults;
@@ -217,6 +223,8 @@ function field(name) {
   } else if (LISTS.has(name) || Array.isArray(value)) {
     input = el('input', { name, type: 'text', value: (value || []).join(', '),
       placeholder: name === 'time_points' ? 'optional check, in minutes' : '' });
+  } else if (OPTIONAL_NUMBERS.has(name)) {
+    input = el('input', { name, type: 'number', value: value ?? '', step: 'any', min: '0', placeholder: 'off' });
   } else if (name === 'baseline') {
     input = el('input', { name, type: 'text', value: value ?? '', placeholder: 'intensities only: a time, or first' });
   } else {
@@ -230,7 +238,8 @@ function field(name) {
 function readField(name, input) {
   const def = state.defaults.values[name];
   const raw = input.value;
-  if (typeof def === 'boolean') state.settings[name] = raw === 'true';
+  if (OPTIONAL_NUMBERS.has(name)) state.settings[name] = raw.trim() === '' ? null : Number(raw);
+  else if (typeof def === 'boolean') state.settings[name] = raw === 'true';
   else if (LISTS.has(name) || Array.isArray(def)) {
     state.settings[name] = raw.split(',').map((x) => x.trim()).filter((x) => x !== '').map(Number)
       .filter((x) => !Number.isNaN(x));

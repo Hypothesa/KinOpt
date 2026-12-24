@@ -12,7 +12,7 @@ V0_13_0_DOI = "10.5281/zenodo.25586485"  # the version DOI of the release CITATI
 def test_citation_cff_has_the_doi():
     cff = yaml.safe_load((ROOT / "CITATION.cff").read_text())
     assert cff["doi"] == CONCEPT_DOI
-    assert cff["version"] == "0.13.0"
+    assert cff["version"] == "0.14.0"
     assert {"type": "doi", "value": V0_13_0_DOI, "description": "KinOpt 0.13.0"} in cff["identifiers"]
     assert "10.5281/zenodo.24676891" not in (ROOT / "CITATION.cff").read_text()  # 0.10.0's version DOI
 

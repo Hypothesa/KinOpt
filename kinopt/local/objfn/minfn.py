@@ -315,7 +315,7 @@ def _estimated_series(params, t_max, n, gene_alpha_starts, gene_kinase_counts, g
 def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kinase_counts,
                        gene_kinase_idx, total_alpha, kinase_beta_starts, kinase_beta_counts,
                        K_data, K_indices, K_indptr, time_weights, loss_type, prediction_transform=DEFAULT_PREDICTION_TRANSFORM,
-                       alpha_prior=None, alpha_prior_strength=0.0, loss_version=LOSS_VERSION):
+                       alpha_prior=None, alpha_prior_strength=0.0, loss_version=LOSS_VERSION, penalties=None):
     """Evaluate the objective for a named loss type.
 
     Maps ``loss_type`` to the loss flag of ``_objective`` and uses the number of sites as divisor.
@@ -341,9 +341,10 @@ def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kina
             objective is the loss alone.
         alpha_prior_strength (float): Weight of the prior's penalty (see ``alpha_prior_penalty``).
         loss_version (int): Scaling of the ``weighted`` loss, 2 or 1 (see ``LOSS_VERSION``).
+        penalties (Penalties | None): The optional penalties of ``kinopt.local.objfn.penalties``. None (default): none.
 
     Returns:
-        jax.Array: Scalar JAX array with the loss value (plus the penalty, with a prior).
+        jax.Array: Scalar JAX array with the loss value (plus the penalties, with a prior or ``penalties``).
     """
     mapping = {"base": 0, "weighted": 1, "softl1": 2, "cauchy": 3, "arctan": 4}
     flag = mapping.get(loss_type, 0)
@@ -351,6 +352,13 @@ def _objective_wrapper(params, P_init_dense, t_max, gene_alpha_starts, gene_kina
                       gene_alpha_starts, gene_kinase_counts, gene_kinase_idx,
                       total_alpha, kinase_beta_starts, kinase_beta_counts,
                       K_data, K_indices, K_indptr, time_weights, flag, prediction_transform, loss_version)
-    if alpha_prior is None:
+    if alpha_prior is not None:
+        loss = loss + alpha_prior_penalty(params, alpha_prior, alpha_prior_strength, P_init_dense.shape[0])
+    if penalties is None:
         return loss
-    return loss + alpha_prior_penalty(params, alpha_prior, alpha_prior_strength, P_init_dense.shape[0])
+    pred = None
+    if penalties.needs_prediction:  # the same prediction as in the loss; traced a second time only with this term
+        pred = _estimated_series(params, t_max, P_init_dense.shape[0], gene_alpha_starts, gene_kinase_counts,
+                                 gene_kinase_idx, total_alpha, kinase_beta_starts, kinase_beta_counts, K_data, K_indices,
+                                 K_indptr, prediction_transform)
+    return loss + penalties.total(params, pred)

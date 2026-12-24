@@ -21,6 +21,9 @@ _RUN_OPTIONS = {
     "--prediction-transform": ("prediction_transform", str), "--n-jobs": ("n_jobs", int),
     "--control-protein": ("control_protein", str),
     "--alpha-prior": ("alpha_prior", Path), "--alpha-prior-strength": ("alpha_prior_strength", float),
+    "--alpha-uniform-strength": ("alpha_uniform_strength", float),
+    "--beta-uniform-strength": ("beta_uniform_strength", float),
+    "--derivative-strength": ("derivative_strength", float),
 }
 _INPUT_OPTIONS = ("--input1", "--network", "--ids", "--time-unit", "--value-type", "--baseline")
 

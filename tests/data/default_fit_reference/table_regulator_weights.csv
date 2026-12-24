@@ -1,0 +1,7 @@
+kinase,component,beta,lower,upper,beta_status,kinase_id,kinase_gene,site_id
+Z9ZZE2,,0.60000000449728252,-4,4,fitted,Z9ZZE2,KIN1,
+Z9ZZE2,S_12,0.39999999550271748,-4,4,fitted,Z9ZZE2,KIN1,Z9ZZE2-S-12-phospho
+Z9ZZE3,,1,-4,4,fixed_single_series,Z9ZZE3,KIN2,
+Z9ZZE5,S_30,0.69999998273038744,-4,4,fitted,Z9ZZE5,KIN3,Z9ZZE5-S-30-phospho
+Z9ZZE5,T_35,0.30000001726961262,-4,4,fitted,Z9ZZE5,KIN3,Z9ZZE5-T-35-phospho
+Z9ZZF4,,1,-4,4,declared_drive,Z9ZZF4,KIN5,

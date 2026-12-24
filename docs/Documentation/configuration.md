@@ -42,6 +42,9 @@ Use a new `results_dir` for each run: outputs in an existing folder are overwrit
 | `loss_version` | 2 | Scale of the `weighted` loss. 1 only reproduces runs of 0.10.0 and 0.11.0 (see [Metrics](metrics.md#optimization-losses-loss_type)) |
 | `kinase_data_fallback` | `drop` | A kinase with neither an input1 series nor a declared drive: `drop` (only that kinase; the site's other weights are flagged as conditional), `error` (the run stops) or `drop_sites` (its sites are dropped). See [Kinases without data](inputs.md#kinases-without-data) |
 | `baseline_share` | `false` | Also fit a constant share per site; see [Baseline share](inputs.md#baseline-share) |
+| `alpha_uniform_strength` | — (off) | Optional penalty towards uniform α; a number above 0. Not with `baseline_share`. See [Optional penalties](inputs.md#optional-penalties) |
+| `beta_uniform_strength` | — (off) | Optional penalty towards uniform β, for kinases with several series; a number above 0 |
+| `derivative_strength` | — (off) | Optional penalty on observed against predicted slopes over time; a number above 0 |
 | `estimate_missing_kinases` | — | Deprecated: `true` is `kinase_data_fallback = "error"`, `false` is `"drop_sites"` |
 | `scaling_method` | `none` | `none`, `min_max`, `log`, `temporal`, `segmented`, `slope` or `cumulative` |
 | `split_point` | 9 | Split for `temporal` scaling |

@@ -1,0 +1,7 @@
+protein,psite,min_prediction,negative_points,negative,site_id,gene
+Z9ZZG1,S_10,1,0,False,Z9ZZG1-S-10-phospho,SUBA
+Z9ZZG1,S_30,0.40000000000000002,0,False,Z9ZZG1-S-30-phospho,SUBA
+Z9ZZG1,T_20,1,0,False,Z9ZZG1-T-20-phospho,SUBA
+Z9ZZG1,Y_40,1,0,False,Z9ZZG1-Y-40-phospho,SUBA
+Z9ZZG4,S_35,1,0,False,Z9ZZG4-S-35-phospho,SUBB
+Z9ZZG4,T_25,1,0,False,Z9ZZG4-T-25-phospho,SUBB

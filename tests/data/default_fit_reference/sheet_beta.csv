@@ -1,0 +1,7 @@
+Kinase,Psite,Beta,Site ID,Kinase Symbol,Status
+Z9ZZE2,,0.60000000449728252,,KIN1,fitted
+Z9ZZE2,S_12,0.39999999550271748,Z9ZZE2-S-12-phospho,KIN1,fitted
+Z9ZZE3,,1,,KIN2,fixed_single_series
+Z9ZZE5,S_30,0.69999998273038744,Z9ZZE5-S-30-phospho,KIN3,fitted
+Z9ZZE5,T_35,0.30000001726961262,Z9ZZE5-T-35-phospho,KIN3,fitted
+Z9ZZF4,,1,,KIN5,declared_drive

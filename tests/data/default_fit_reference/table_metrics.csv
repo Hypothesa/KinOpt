@@ -1,0 +1,16 @@
+metric,value,text
+Success,,Success
+Message,,Optimization terminated successfully
+Iterations,29,
+Function Evaluations,34,
+Objective (weighted),0.76434784541341005,
+SSE,3.325982165046939,
+MSE,0.06159226231568405,
+RMSE,0.24817788442100161,
+MAE,0.085186375499513717,
+MAPE,6.5610634929419334,
+R-squared,0.49211281337785417,
+Prediction transform,,none
+Method,,scipy-slsqp
+Loss version,2,
+Sites with a negative prediction,0,

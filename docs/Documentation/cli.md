@@ -43,6 +43,7 @@ repository's) and applies the options given on the command line:
 | `--start-seed` | `start_seed` | integer |
 | `--loss-type` | `loss_type` | `base`, `weighted`, `softl1`, `cauchy`, `arctan` |
 | `--baseline-share` | `baseline_share` | switches it on; see [Inputs](inputs.md#baseline-share) |
+| `--alpha-uniform-strength`, `--beta-uniform-strength`, `--derivative-strength` | the optional penalties | numbers above 0; see [Inputs](inputs.md#optional-penalties) |
 | `--control-protein` | `control_protein` | accession or gene symbol; optional |
 | `--loss-version` | `loss_version` | 2 (default), or 1 to reproduce a run of 0.10.0 or 0.11.0 |
 | `--lower-bound`, `--upper-bound` | bounds of β | numbers |

@@ -170,7 +170,8 @@ The two PDFs describe the ideas. KinOpt differs from them in four points:
   time, where every fold change is 1.
 - There is no entropy term. With the sign in the PDFs (−λ Σ α log α, in a loss that is minimized) it would favour a single
   kinase, the opposite of what their text says; the sign should be plus.
-- The penalties on the time derivative and towards uniform weights are not implemented.
+- The penalties on the time derivative and towards uniform weights are [optional](#optional-penalties) and off by default,
+  and they are scaled to the data so that a strength means the same whatever the size of the changes.
 
 !!! warning "What the data cannot tell"
     - Kinases of a site with nearly the same curve share their α arbitrarily, also when the fit is good. Compare the starts.
@@ -263,6 +264,38 @@ a strength chosen for one `loss_type` or `loss_version` does not carry over to a
   probability, and is refused. ptmlink publishes no calibration; the prior has only been tested on invented data.
 - ptmlink's scores are **CC BY-NC-SA** data. The licence is written to every output, and the result is non-commercial.
 - The reported objective includes the penalty, which the Summary sheet also gives on its own.
+
+## Optional penalties
+
+Off by default; each needs its own strength, and none has a default. They are the regularization terms of the two PDFs
+([issue #22](https://github.com/bibymaths/KinOpt/issues/22)). With all three off, a fit is that of 0.13.0. Turning one
+on changes every site or kinase it covers, also those with complete data.
+
+| Setting | Term added to the objective | Covers |
+|---|---|---|
+| `alpha_uniform_strength` $\lambda_\alpha$ | $\lambda_\alpha\, s\, \frac{1}{N} \sum_i \sum_k (\alpha_{ik} - 1/\lvert N(i)\rvert)^2$ | every α; where the [prior](#optional-prior-on-alpha) gives α a value, the prior's term applies instead |
+| `beta_uniform_strength` $\lambda_\beta$ | $\lambda_\beta\, s\, \frac{1}{K} \sum_k \sum_j (\beta_{kj} - 1/\lvert S(k)\rvert)^2$ | the K kinases with several series; with one series β is 1 by its constraint |
+| `derivative_strength` $\lambda_d$ | $\lambda_d\, s\, \overline{(\dot P - \dot{\hat P})^2} \,/\, v$ | every site: the slopes between successive times, observed against predicted |
+
+- *N* is the number of fitted sites, $\lvert N(i)\rvert$ the number of kinases of site *i* and $\lvert S(k)\rvert$ the number
+  of series of kinase *k*.
+- **Scale *s*.** 1 with the `weighted` loss, which is relative already; with the other losses, the mean over the sites of
+  the variance over time of their observed series (as in TFOpt 0.3.0). With the `base` loss and the `weighted` loss
+  (version 2) every term then changes with the size of the changes in the data as the loss does, and the same strength
+  gives the same weights whatever that size. `softl1`, `cauchy` and `arctan` follow the squared error only while the
+  residuals are small. The [prior on α](#optional-prior-on-alpha) is not scaled, so with both on their balance depends on
+  the size of the changes.
+- **Slopes.** Time is taken as a fraction of the time span, so $\lambda_d$ has no unit, and *v* is the mean over the sites of
+  the variance of their observed slopes. Short intervals give steep slopes and weigh more, as in the PDFs. It needs at least
+  three time points and sites whose slope changes.
+- `alpha_uniform_strength` cannot be combined with the [baseline share](#baseline-share): uniform α are shares without a
+  baseline. The other two can.
+- `beta_uniform_strength` has no effect if no kinase has several series; the log warns and its Summary row is 0.
+- The strengths are in the configuration, and the scale, the strengths and the formulas in `loss.penalties` of
+  `run_config.json` and of the bundle manifest. The Summary sheet gives each term's value at the fit. The reported objective
+  includes them.
+- A penalty pulls weights the data do not pin down towards uniform. That is a choice, not a finding: compare the fit
+  with and without it. They have only been tested on invented data.
 
 ## Open issues
 

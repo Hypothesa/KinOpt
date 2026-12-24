@@ -32,6 +32,8 @@ The test configuration is in `pytest.ini`. The tests use small synthetic inputs 
 | `tests/test_input_consistency.py` | Sites without input1 rows, duplicated sites and kinases without series raise errors |
 | `tests/test_named_time_columns.py` | Named times and units, `x1..xN` refused, value types converted to linear fold changes |
 | `tests/test_incomplete_kinase_data.py` | Kinases with incomplete data: one test per case, the declared drive, `beta_status` and the baseline share, on invented curves with known weights |
+| `tests/test_penalties.py` | The optional penalties (uniform α, uniform β, time derivative): each term's formula, its scale, that smaller changes in the data give the same weights, the settings and their records |
+| `tests/test_default_fit_unchanged.py` | A default fit gives the α, β, objective and bundle tables of 0.13.0, compared by value with `tests/data/default_fit_reference` (written by `tools/default_fit_reference.py`) |
 | `tests/test_ecosystem_inputs.py` | Canonical ids, ptmweave's example network (`tests/data/example_network`, invented), the converter, the bundle and the opt-in prior |
 | `tests/test_study_ptmcurve_bundle.py` | A study layer from a ptmcurve bundle: the same series as a sheet and as a bundle give the same input and the same fit; raw intensities, curves never read, refusals |
 | `tests/test_facade.py` | `kinopt.KinOpt`: each method returns what `run_study` and `network_readout` return; figures without pyplot |
