@@ -59,5 +59,6 @@ def test_v0_13_0_notes_name_the_python_api_and_bundle_layers():
 
 def test_v0_14_0_notes_name_the_pyarrow_bound():
     text = (NOTES.parent / "v0.14.0.md").read_text()
-    for needle in ("pyarrow `>=24.0.0,<27`", "issue #30", "same numbers as 0.13.0", "Known limitations"):
+    for needle in ("pyarrow `>=24.0.0,<27`", "issue #30", "issue #22", "same numbers as 0.13.0", "alpha_uniform_strength",
+                   "beta_uniform_strength", "derivative_strength", "Known limitations"):
         assert needle in text, needle

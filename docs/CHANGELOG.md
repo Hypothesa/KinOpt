@@ -6,21 +6,6 @@ All notable changes to **KinOpt** are documented here. Release notes for users a
 This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
 
 
-## 0.14.0 - 2026-12-24
-
-
-### Fixed
-
-- **deps:** Accept pyarrow 26, for one environment with PhosKinTime 0.7.6
-
-### Documentation
-
-- Docs(citation): KinOpt 0.13.0's version DOI (10.5281/zenodo.25586485)
-
-### Build and maintenance
-
-- Chore(release): version 0.14.0 and its release notes
-
 ## 0.13.0 - 2026-12-24
 
 
