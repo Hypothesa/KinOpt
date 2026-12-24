@@ -17,8 +17,8 @@ identifiers:
     value: "10.5281/zenodo.24676890"
     description: "KinOpt (all versions)"
   - type: doi
-    value: "10.5281/zenodo.25586485"
-    description: "KinOpt 0.13.0"
+    value: "10.5281/zenodo.25602876"
+    description: "KinOpt 0.14.0"
 keywords:
   - phosphorylation
   - kinetics

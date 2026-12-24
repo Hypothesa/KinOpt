@@ -6,21 +6,21 @@ import pytest
 yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
 CONCEPT_DOI = "10.5281/zenodo.24676890"
-V0_13_0_DOI = "10.5281/zenodo.25586485"  # the version DOI of the release CITATION.cff describes
+V0_14_0_DOI = "10.5281/zenodo.25602876"  # the version DOI of the release CITATION.cff describes
 
 
 def test_citation_cff_has_the_doi():
     cff = yaml.safe_load((ROOT / "CITATION.cff").read_text())
     assert cff["doi"] == CONCEPT_DOI
     assert cff["version"] == "0.14.0"
-    assert {"type": "doi", "value": V0_13_0_DOI, "description": "KinOpt 0.13.0"} in cff["identifiers"]
+    assert {"type": "doi", "value": V0_14_0_DOI, "description": "KinOpt 0.14.0"} in cff["identifiers"]
     assert "10.5281/zenodo.24676891" not in (ROOT / "CITATION.cff").read_text()  # 0.10.0's version DOI
 
 
 def test_readme_and_docs_name_the_current_version_doi():
     for path in ("README.md", "docs/index.md"):
         text = (ROOT / path).read_text()
-        assert f"https://doi.org/{V0_13_0_DOI}" in text and "0.13.0" in text, path
+        assert f"https://doi.org/{V0_14_0_DOI}" in text and "0.14.0" in text, path
 
 
 def test_readme_has_the_doi_badge():
