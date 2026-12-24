@@ -85,7 +85,7 @@ A default run takes about 20 minutes on a machine with enough cores (one start t
 pixi run -e dev test            # tests (synthetic inputs, no data needed)
 pixi run -e dev check-import
 pixi run -e docs docs-build     # documentation (Zensical)
-pixi run check-release v0.12.1  # versions, changelog and release notes agree
+pixi run check-release v0.13.0  # versions, changelog and release notes agree
 ```
 
 Releases: see [release-notes/README.md](https://github.com/bibymaths/KinOpt/blob/main/release-notes/README.md).
