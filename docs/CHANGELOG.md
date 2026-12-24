@@ -6,6 +6,34 @@ All notable changes to **KinOpt** are documented here. Release notes for users a
 This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
 
 
+## 0.14.0 - 2026-12-24
+
+
+### Added
+
+- Optional penalties towards uniform alpha and beta, and on the time derivative (#22)
+  New settings, all off by default (not set; none has a default strength), in `config.toml`, the study's
+  `kinopt.toml`, `kinopt.api` and the app: `alpha_uniform_strength` (`--alpha-uniform-strength`), `beta_uniform_strength`
+  (`--beta-uniform-strength`) and `derivative_strength` (`--derivative-strength`). With all three off, fits are those of 0.13.0.
+
+### Fixed
+
+- **deps:** Accept pyarrow 26, for one environment with PhosKinTime 0.7.6
+
+### Documentation
+
+- Docs(citation): KinOpt 0.13.0's version DOI (10.5281/zenodo.25586485)
+- Docs(release): 0.14.0 notes name issue #22's penalties and their settings
+
+### Tests
+
+- A default fit gives the values of 0.13.0 (alpha, beta, objective, every bundle table)
+
+### Build and maintenance
+
+- Chore(release): version 0.14.0 and its release notes
+- Chore(release): version 0.14.0 in the changelog
+
 ## 0.13.0 - 2026-12-24
 
 
