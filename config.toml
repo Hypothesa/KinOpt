@@ -63,6 +63,11 @@ kinase_data_fallback = "drop"
 # Also fit a baseline share b per site (a part that does not change; b + sum of its alpha = 1). Needs scaling_method = "none"
 baseline_share = false
 
+# Optional penalties (issue #22), each off unless set; none has a default strength. Docs: Configuration, Penalties.
+# alpha_uniform_strength = 0.1   # towards uniform alpha, 1/|N(i)| (not with baseline_share)
+# beta_uniform_strength = 0.1    # towards uniform beta, 1/|S(k)|, for kinases with several series
+# derivative_strength = 0.1      # observed against predicted slopes over time
+
 # Scaling options:
 # min_max | log | temporal | segmented | slope | cumulative | none
 scaling_method = "none"

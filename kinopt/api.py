@@ -26,6 +26,7 @@ import pandas as pd
 
 from kinopt import __version__
 from kinopt.local.objfn.minfn import LOSS_VERSION, LOSS_VERSIONS, PREDICTION_TRANSFORMS, loss_record
+from kinopt.local.objfn.penalties import PENALTY_SETTINGS, check_strength
 from kinopt.inputs import InputError, prepare_inputs, resolve_kinase_data_fallback, value_type_name
 from kinopt.local.utils.timecols import unit_factor
 from kinopt.local.opt.methods import METHOD_ALIASES, METHODS
@@ -92,6 +93,12 @@ class RunConfig:
             ``drop_sites`` (every site of the kinase is dropped).
         baseline_share (bool): Also fit a constant share b per site, ``b + sum(alpha) = 1`` (default False). The α reported
             are the kinases' shares of the rest. Not with ``scaling_method`` or ``alpha_prior``.
+        alpha_uniform_strength (float | None): Optional penalty towards uniform α, 1/|N(i)| (issue #22); None (default):
+            off. A ptmlink prior's value wins where it has one. Not with ``baseline_share``.
+        beta_uniform_strength (float | None): Optional penalty towards uniform β, 1/|S(k)|, for the kinases with several
+            series; None (default): off.
+        derivative_strength (float | None): Optional penalty on the difference between observed and predicted slopes over
+            time; None (default): off. See ``kinopt.local.objfn.penalties``.
     """
 
     input1: Path
@@ -129,6 +136,9 @@ class RunConfig:
     kinase_data_fallback: str = "drop"
     control_protein: str | None = None
     baseline_share: bool = False
+    alpha_uniform_strength: float | None = None
+    beta_uniform_strength: float | None = None
+    derivative_strength: float | None = None
 
     def __post_init__(self):
         for name in _PATH_FIELDS:
@@ -164,6 +174,11 @@ class RunConfig:
             raise ValueError("baseline_share needs scaling_method = \"none\": the baseline is the level 1 of a fold change")
         if self.baseline_share and self.alpha_prior is not None:
             raise ValueError("baseline_share and alpha_prior cannot be combined: the prior is on shares without a baseline")
+        for name in PENALTY_SETTINGS:
+            setattr(self, name, check_strength(name, getattr(self, name)))
+        if self.baseline_share and self.alpha_uniform_strength is not None:
+            raise ValueError("baseline_share and alpha_uniform_strength cannot be combined: uniform α are shares without "
+                             "a baseline")
         self.segment_points = [int(p) for p in self.segment_points]
 
     @property
@@ -691,6 +706,7 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                                      convert_to_sparse, init_parameters, precompute_mappings)
     from kinopt.inputs import read_alpha_prior, site_id
     from kinopt.local.objfn.minfn import alpha_prior_penalty, weighted_loss_sums
+    from kinopt.local.objfn.penalties import SUMMARY_LABELS, build_penalties
     from kinopt.local.optcon.baseline import BASELINE, HIGH_BASELINE, add_baseline, split_baseline
     from kinopt.local.optcon.construct import check_kinases
     from kinopt.local.utils.iodata import (copy_workbook_to_ode_data_dir, create_report, load_and_scale_data,
@@ -760,6 +776,16 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         logger.info(f"Prior on alpha from ptmlink: {prior.record['sites_with_prior']} of {prior.record['sites']} sites, "
                     f"strength {prior.strength:g}; licence {', '.join(prior.record['licences']['licences'])}")
     prior_args = {} if prior is None else {"alpha_prior": prior.mean, "alpha_prior_strength": prior.strength}
+    penalties = build_penalties(c.alpha_uniform_strength, c.beta_uniform_strength, c.derivative_strength,
+                                P=P_init_dense, time_points=np.asarray(c.time_points, dtype=float), loss_type=c.loss_type,
+                                gene_alpha_starts=gene_alpha_starts, gene_kinase_counts=gene_kinase_counts,
+                                kinase_beta_starts=kinase_beta_starts, kinase_beta_counts=kinase_beta_counts,
+                                total_alpha=total_alpha, alpha_prior_mean=None if prior is None else prior.mean)
+    if penalties is not None:  # passed only when on: without them the objective is called exactly as before
+        prior_args["penalties"] = penalties
+        on = {k: v for k, v in penalties.record().items() if isinstance(v, dict)}
+        logger.info("Penalties: " + "; ".join(f"{k} strength {v['strength']:g}" for k, v in on.items())
+                    + f"; scale {penalties.scale:.6g}")
     obj_fun = partial(objective_wrapper, P_init_dense=P_init_dense, t_max=t_max, gene_alpha_starts=gene_alpha_starts,
                       gene_kinase_counts=gene_kinase_counts, gene_kinase_idx=gene_kinase_idx,
                       total_alpha=total_alpha, kinase_beta_starts=kinase_beta_starts,
@@ -823,7 +849,9 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
                                   "Loss version": c.loss_version,
                                   "Sites with a negative prediction": int(pred_check["negative"].sum()),
                                   **({} if prior is None else {"Alpha prior penalty (in the objective)": float(
-                                      alpha_prior_penalty(x, prior.mean, prior.strength, len(P_initial)))})})
+                                      alpha_prior_penalty(x, prior.mean, prior.strength, len(P_initial)))}),
+                                  **({} if penalties is None else {SUMMARY_LABELS[k]: float(v) for k, v in penalties.terms(
+                                      x, np.asarray(P_est, dtype=float) if penalties.needs_prediction else None).items()})})
 
     # KKT diagnostics of the selected solution (multipliers from SLSQP when it reports them).
     labels = extract_parameters(P_initial, gene_kinase_counts, total_alpha, unique_kinases, K_index,
@@ -879,7 +907,8 @@ def run(config: RunConfig, progress=None, quiet=False, study=None) -> RunResult:
         **prepared.record,
         **({} if study is None else {"study": study}),
         "genes": {a: genes[a] for a in sorted({*prepared.series["GeneID"], *prepared.dropped_edges["kinase"]}) if a in genes},
-        "loss": loss_record(c.loss_type, c.loss_version),
+        "loss": {**loss_record(c.loss_type, c.loss_version),
+                 **({} if penalties is None else {"penalties": penalties.record()})},
         "baseline_share": {"fitted": False} if baseline is None else {
             "fitted": True, "meaning": BASELINE_MEANING, "high_above": HIGH_BASELINE,
             "high_sites": [site_id(g, p) for g, p in high_sites]},
