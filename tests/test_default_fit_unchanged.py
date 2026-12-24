@@ -6,14 +6,20 @@ pyarrow version that wrote them.
 
 What is compared, and how:
 
-- The fitted result and everything computed from it (α, β, predictions, readouts, metrics): every value, with a tolerance
-  for rounding that differs between machines. On the machine that wrote the reference they are identical.
+- The fitted result and everything computed from it (α, β, predictions, readouts, metrics): every value, within the
+  precision of the optimum. The starts that succeed agree to about 3e-7, and machines differ in which of them is selected:
+  six fits with other start seeds moved no value by more than 4.3e-7, so the absolute tolerance is 5e-6. On the machine
+  that wrote the reference the values are identical.
+- Not compared, because they follow the solver's path or reorder ties of values that are compared: the number of
+  iterations and function evaluations (``NOISE_ROWS``) and columns that rank or bucket other columns (``rank``,
+  ``*_rank``, ``*_bucket``).
 - Per-start tables (``PER_START``): the same starts, seeds and labels, and the objective of each start that succeeded in
   both fits. Which of several starts with the same objective (to about 1e-13) ranks first, the per-start diagnostics and
   the values of a start that failed depend on that rounding: on one thread, or on CI, the ranks change and a failed start
   can converge.
 - KKT tables (``SOLVER_DIAGNOSTICS``): the same conditions, tolerances and multiplier labels. Residuals and multipliers
-  are at the solver's precision (about 1e-6), so they and their pass flags change with the rounding too.
+  are at the solver's precision (about 1e-6), so they, their pass flags and where the multipliers came from (the solver,
+  or estimated when it reports none that fit) change with the selected start too.
 """
 import importlib.util
 import json
@@ -28,13 +34,15 @@ REFERENCE = ROOT / "tests" / "data" / "default_fit_reference"
 spec = importlib.util.spec_from_file_location("default_fit_reference", ROOT / "tools" / "default_fit_reference.py")
 reference_tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reference_tool)
-RTOL, ATOL = 1e-6, 1e-8
+RTOL, ATOL = 1e-6, 5e-6
+#: Rows that follow the solver's path, not its result.
+NOISE_ROWS = {"table_metrics": ("metric", {"Iterations", "Function Evaluations"})}
 #: Per-start tables: the columns that are compared in full; the objective is compared for starts that succeeded in both.
 PER_START = {"table_convergence": ["start"], "table_multistart": ["start", "seed"],
              "table_multistart_parameters": ["start", "parameter", "protein", "psite", "kinase", "component", "conditional",
                                              "site_id", "gene", "kinase_id", "kinase_gene"]}
 #: Solver diagnostics: the columns that are compared.
-SOLVER_DIAGNOSTICS = {"table_kkt_conditions": ["condition", "tolerance", "source"],
+SOLVER_DIAGNOSTICS = {"table_kkt_conditions": ["condition", "tolerance"],
                       "table_kkt_multipliers": ["kind", "index", "label"]}
 
 
@@ -51,7 +59,9 @@ def _differences(new, old, name, columns=None):
     if len(new) != len(old):
         return [f"{name}: {len(new)} rows != {len(old)}"]
     out = []
-    for col in columns or old.columns:
+    if columns is None:
+        columns = [c for c in old.columns if not (c == "rank" or c.endswith("_rank") or c.endswith("_bucket"))]
+    for col in columns:
         a, b = new[col], old[col]
         if pd.api.types.is_numeric_dtype(b) and not pd.api.types.is_bool_dtype(b):
             try:
@@ -92,6 +102,9 @@ def test_default_alpha_beta_and_every_bundle_table_are_unchanged(fit):
     for name in names:
         old = pd.read_csv(REFERENCE / f"{name}.csv")
         new = pd.read_csv(pd.io.common.StringIO(tables[name].to_csv(index=False, float_format="%.17g")))
+        if name in NOISE_ROWS:
+            key, rows = NOISE_ROWS[name]
+            new, old = new[~new[key].isin(rows)].reset_index(drop=True), old[~old[key].isin(rows)].reset_index(drop=True)
         if name in SOLVER_DIAGNOSTICS:
             problems += _differences(new, old, name, SOLVER_DIAGNOSTICS[name])
         elif name in PER_START:
