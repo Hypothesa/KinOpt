@@ -1,0 +1,7 @@
+protein,psite,row_index,frechet,has_nan,frechet_rank,frechet_bucket,site_id,gene
+Z9ZZG1,S_10,0,1.2401020876851021e-08,False,2,best_half,Z9ZZG1-S-10-phospho,SUBA
+Z9ZZG1,S_30,1,0.6201478213448971,False,6,worst_1pct,Z9ZZG1-S-30-phospho,SUBA
+Z9ZZG1,T_20,2,3.4716065133721941e-08,False,3,best_half,Z9ZZG1-T-20-phospho,SUBA
+Z9ZZG1,Y_40,3,4.9051413153478052e-08,False,4,mid,Z9ZZG1-Y-40-phospho,SUBA
+Z9ZZG4,S_35,4,6.0679524072071445e-08,False,5,mid,Z9ZZG4-S-35-phospho,SUBB
+Z9ZZG4,T_25,5,3.6567500139028652e-09,False,1,best_half,Z9ZZG4-T-25-phospho,SUBB

@@ -1,0 +1,11 @@
+check,label,residual,tolerance,passed
+alpha_sum,Z9ZZG1 S_10,0,1e-10,True
+alpha_sum,Z9ZZG1 S_30,0,1e-10,True
+alpha_sum,Z9ZZG1 T_20,0,1e-10,True
+alpha_sum,Z9ZZG1 Y_40,0,1e-10,True
+alpha_sum,Z9ZZG4 S_35,0,1e-10,True
+alpha_sum,Z9ZZG4 T_25,0,1e-10,True
+beta_sum,Z9ZZE2,0,1e-10,True
+beta_sum,Z9ZZE3,0,1e-10,True
+beta_sum,Z9ZZE5,0,1e-10,True
+beta_sum,Z9ZZF4,0,1e-10,True

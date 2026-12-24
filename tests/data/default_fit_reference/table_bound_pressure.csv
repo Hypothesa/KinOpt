@@ -1,0 +1,5 @@
+kinase,n_beta_sites,n_beta_at_bound,frac_beta_at_bound,n_beta_at_lower,n_beta_at_upper,kinase_id,kinase_gene
+Z9ZZE2,2,0,0,0,0,Z9ZZE2,KIN1
+Z9ZZE3,1,0,0,0,0,Z9ZZE3,KIN2
+Z9ZZE5,2,0,0,0,0,Z9ZZE5,KIN3
+Z9ZZF4,1,0,0,0,0,Z9ZZF4,KIN5

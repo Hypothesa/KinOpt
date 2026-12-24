@@ -1,0 +1,4 @@
+source_id,target_id,sign,source_db,reason,source_gene,target_gene
+Z9ZZF2,Z9ZZG1-S-30-phospho,1,omnipath,kinase_without_data,KIN4,SUBA
+Z9ZZF2,Z9ZZG4-S-15-phospho,1,omnipath,kinase_without_data,KIN4,SUBB
+Z9ZZF5,Z9ZZG1-S-10-phospho,-1,omnipath,phosphatase,,SUBA

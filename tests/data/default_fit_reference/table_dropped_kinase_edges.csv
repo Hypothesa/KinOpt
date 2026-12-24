@@ -1,0 +1,3 @@
+kinase,protein,psite,kinase_has_data,site_fitted,remaining_kinases,site_id,gene,kinase_id,kinase_gene
+Z9ZZF2,Z9ZZG1,S_30,False,True,Z9ZZE3,Z9ZZG1-S-30-phospho,SUBA,Z9ZZF2,KIN4
+Z9ZZF2,Z9ZZG4,S_15,False,False,,Z9ZZG4-S-15-phospho,SUBB,Z9ZZF2,KIN4
