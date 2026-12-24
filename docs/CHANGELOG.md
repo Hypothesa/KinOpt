@@ -6,6 +6,28 @@ All notable changes to **KinOpt** are documented here. Release notes for users a
 This changelog is generated from the Git history with [git-cliff](https://git-cliff.org).
 
 
+## 0.13.0 - 2026-12-24
+
+
+### Added
+
+- **facade:** Kinopt.KinOpt, a study folder's fit, tables and figures from Python
+- **study:** Read a study layer from a ptmcurve bundle (raw observations, PhosKinTime's read_ptmcurve rules)
+- **facade:** Round 2, the rest of KinOpt's readout from kinopt.KinOpt
+
+### Documentation
+
+- Docs(citation): KinOpt 0.12.1's version DOI (10.5281/zenodo.25545500)
+- Docs: Use it from Python, with an example that a test runs
+
+### Tests
+
+- Test(study): a missing ptmcurve bundle is reported as not found, no longer refused as a kind of source
+
+### Build and maintenance
+
+- Chore(release): version 0.13.0 and its release notes
+
 ## 0.12.1 - 2026-12-22
 
 
@@ -18,6 +40,10 @@ This changelog is generated from the Git history with [git-cliff](https://git-cl
 - Docs(citation): KinOpt 0.12.0's version DOI (10.5281/zenodo.25543471)
 - Docs(release): kinopt-vis 0.12.0 shows the new parts of a 1.1 bundle
 - Docs(inputs): kinases with incomplete data, both scenarios, declared drive and baseline share (#22)
+
+### Build and maintenance
+
+- Chore(release): version 0.12.1 in the changelog
 
 ## 0.12.0 - 2026-12-22
 
