@@ -9,7 +9,7 @@ packaging = pytest.importorskip("packaging.requirements")
 from packaging.requirements import Requirement  # noqa: E402
 
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
-UPPER = {"numpy": "3", "scipy": "2", "matplotlib": "4", "jax": "0.13", "jaxlib": "0.13", "pyarrow": "25"}
+UPPER = {"numpy": "3", "scipy": "2", "matplotlib": "4", "jax": "0.13", "jaxlib": "0.13", "pyarrow": "27"}
 
 
 def _requirements():
